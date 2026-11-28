@@ -11,6 +11,7 @@ const ASSETS = {
     mading: new Image(), 
     taman: new Image(), 
     bis: new Image(), 
+    toko_ikan: new Image(),
     beach_bg: new Image(), 
     rumput_bg: new Image(), 
     male_sprite: new Image(), 
@@ -29,6 +30,7 @@ let assetsLoaded = {
     mading: false, 
     taman: false, 
     bis: false, 
+    toko_ikan: false,
     beach_bg: false, 
     rumput_bg: false, 
     male_sprite: false, 
@@ -46,6 +48,7 @@ ASSETS.warung.src = 'assets/warung.png';
 ASSETS.mading.src = 'assets/mading.png'; 
 ASSETS.taman.src = 'assets/taman.png'; 
 ASSETS.bis.src = 'assets/bis.png'; 
+ASSETS.toko_ikan.src = 'assets/toko_ikan.png';
 ASSETS.beach_bg.src = 'assets/beach_bg.png'; 
 ASSETS.rumput_bg.src = 'assets/rumput_bg.png'; 
 ASSETS.male_sprite.src = 'assets/male_sprite.png'; 
@@ -84,7 +87,7 @@ const MAP_CONFIGS = {
             { id: 'kelas', name: 'Ruang Kelas', icon: '🏫', x: 200, y: 100, width: 380, height: 220, isPortal: true, targetLocation: 3, color: '#fef08a', wallColor: '#eab308', roofColor: '#b91c1c', dialogTitle: 'Ruang Kelas SD', dialogText: 'Selamat datang di Ruang Kelas!', actionLabel: 'Masuk Kelas' },
             { id: 'perpus', name: 'Perpustakaan', icon: '📚', x: 680, y: 100, width: 340, height: 220, sheetName: 'Perpus', color: '#bfdbfe', wallColor: '#3b82f6', roofColor: '#1e3a8a', dialogTitle: 'Perpustakaan Digital', actionLabel: 'Buka Perpus' },
             { id: 'gor', name: 'Gedung Olahraga', icon: '🏀', x: 1100, y: 100, width: 420, height: 250, sheetName: 'PJOK', color: '#fed7aa', wallColor: '#f97316', roofColor: '#9a3412', dialogTitle: 'Gedung Olahraga (GOR)', actionLabel: 'Masuk GOR' },
-            { id: 'mading', name: 'Mading Sekolah', icon: '📌', x: 1600, y: 150, width: 260, height: 180, sheetName: 'Info', color: '#fef3c7', wallColor: '#d97706', roofColor: '#78350f', dialogTitle: 'Mading Informasi', actionLabel: 'Baca Mading' },
+            { id: 'mading', name: 'Mading Sekolah', icon: '📋', x: 1600, y: 150, width: 260, height: 180, sheetName: 'Info', color: '#fef3c7', wallColor: '#d97706', roofColor: '#78350f', dialogTitle: 'Mading Informasi', actionLabel: 'Baca Mading' },
             { id: 'warung', name: 'Warung Sekolah', icon: '🏪', x: 160, y: 800, width: 340, height: 250, sheetName: 'Toko', color: '#fbcfe8', wallColor: '#ec4899', roofColor: '#9d174d', dialogTitle: 'Kantin / Warung Kostum', actionLabel: 'Buka Warung' },
             { id: 'taman', name: 'Taman Sekolah', icon: '🌷', x: 1400, y: 750, width: 380, height: 280, customTamanAction: true, color: '#86efac', wallColor: '#22c55e', roofColor: '#15803d', isZone: true, dialogTitle: 'Taman Bunga', actionLabel: 'Lihat Taman' },
             { id: 'bis', name: 'Bis Sekolah (Ke Pantai)', icon: '🚌', x: 800, y: 820, width: 220, height: 120, isPortal: true, targetLocation: 2, dialogTitle: 'Bis Sekolah Ke Pantai', dialogText: 'Bis kuning sekolah siap mengantar ke Pantai!', actionLabel: 'Naik Bis ke Pantai' }
