@@ -93,14 +93,12 @@ function updatePointsDisplay() {
     const shopPoin = document.getElementById('shopPoinBalance');
     const modalTiket = document.getElementById('modalTiketDisplay');
     const shopTiket = document.getElementById('shopTiketBalance');
-    const tamanTiket = document.getElementById('taman-ticket-count');
 
     if (headerPoin) headerPoin.innerText = playerPoints;
     if (modalPoin) modalPoin.innerText = playerPoints;
     if (shopPoin) shopPoin.innerText = playerPoints;
     if (modalTiket) modalTiket.innerText = playerTickets;
     if (shopTiket) shopTiket.innerText = playerTickets;
-    if (tamanTiket) tamanTiket.innerText = playerTickets;
 }
 
 async function initPlayerPointsSync(sheetDefaultPoints, sheetDefaultTickets = 0) {
@@ -217,10 +215,10 @@ async function fetchSpreadsheetUsers() {
                 if (cols[0] && cols[0].toLowerCase() !== "nama") {
                     const gCode = (cols[1] || "L").toUpperCase();
                     const parsedPoints = parseInt((cols[4] || "0").replace(/[^0-9-]/g, ''), 10);
-                    const parsedTickets = parseInt((cols[6] || "0").replace(/[^0-9-]/g, ''), 10); // Kolom G: Tiket
-                    const rawColH = (cols[7] || "").trim(); // Kolom H: Gabungan Kostum + Pet dimiliki / "full"
-                    const rawColI = (cols[8] || "").trim(); // Kolom I: Kostum dipakai
-                    const rawColJ = (cols[9] || "").trim(); // Kolom J: Pet dipakai
+                    const parsedTickets = parseInt((cols[6] || "0").replace(/[^0-9-]/g, ''), 10);
+                    const rawColH = (cols[7] || "").trim();
+                    const rawColI = (cols[8] || "").trim();
+                    const rawColJ = (cols[9] || "").trim();
 
                     const isFullCostume = (gCode === 'A') || (rawColH.toLowerCase() === 'full');
 
@@ -690,7 +688,6 @@ function startGameSession(matchedUser, savedPosition = null, isResume = false) {
     sessionStorage.setItem('activeUserSession', JSON.stringify(matchedUser));
     initPlayerPointsSync(matchedUser.points, matchedUser.tickets || 0);
 
-    // Muat katalog Toko di latar belakang agar filter Kostum (k) & Pet (h) akurat sejak awal
     if (typeof ensureShopCatalogLoaded === 'function') {
         ensureShopCatalogLoaded(false);
     }
@@ -703,14 +700,13 @@ function startGameSession(matchedUser, savedPosition = null, isResume = false) {
     document.getElementById('avatarBadge').innerText = (selectedGender === 'admin') ? '👑' : ((selectedGender === 'female') ? '🧕' : '👦');
 
     const targetLoc = (savedPosition && savedPosition.location) ? savedPosition.location : 1;
-    switchWorldLocation(targetLoc, false);
+    switchWorldLocation(targetLoc);
 
     if (savedPosition && typeof savedPosition.x === 'number' && typeof savedPosition.y === 'number') {
         player.x = savedPosition.x;
         player.y = savedPosition.y;
     }
 
-    // Inisialisasi Pet dari Kolom H & Kolom J Spreadsheet
     if (typeof initPlayerPetFromAccount === 'function') {
         initPlayerPetFromAccount(matchedUser);
     }
@@ -793,10 +789,22 @@ function switchWorldLocation(targetLocId) {
         }
     }
 
-    if (targetLocId === 3 && typeof initKelasSpawn === 'function') initKelasSpawn(player);
-    else if (targetLocId === 2 && typeof initPantaiSpawn === 'function') initPantaiSpawn(player);
-    else if (targetLocId === 2) { player.x = 240; player.y = 240; }
-    else { player.x = 390; player.y = 380; }
+    if (targetLocId === 3 && typeof initKelasSpawn === 'function') {
+        initKelasSpawn(player);
+    } else if (targetLocId === 2 && typeof initPantaiSpawn === 'function') {
+        initPantaiSpawn(player);
+    } else if (targetLocId === 2) {
+        player.x = 240; player.y = 240;
+    } else if (targetLocId === 4 && typeof initGunungSpawn === 'function') {
+        initGunungSpawn(player);
+    } else if (targetLocId === 4) {
+        player.x = 240; player.y = 240;
+    } else if (typeof initSekolahSpawn === 'function') {
+        // Lokasi 1 (Sekolah): muncul tepat di samping Bis Sekolah
+        initSekolahSpawn(player);
+    } else {
+        player.x = 740; player.y = 880;
+    }
 
     player.targetX = null; player.targetY = null; player.isMovingToTarget = false;
     if (typeof syncPetToPlayerPosition === 'function') syncPetToPlayerPosition();
@@ -818,11 +826,9 @@ function setupGameEvents() {
         isCanvasListenerAdded = true;
         gameCanvasElem.addEventListener('click', (e) => {
             if (!isGameStarted) return;
-            const tamanOverlay = document.getElementById('tamanPlaygroundOverlay');
             const isAnyModalOpen = !document.getElementById('dialogModal')?.classList.contains('hidden') ||
                                    !document.getElementById('editCharModal')?.classList.contains('hidden') ||
-                                   !document.getElementById('onlinePlayersModal')?.classList.contains('hidden') ||
-                                   (tamanOverlay && !tamanOverlay.classList.contains('hidden'));
+                                   !document.getElementById('onlinePlayersModal')?.classList.contains('hidden');
             if (isAnyModalOpen) return;
 
             if (e.target.closest('#psAnalogStick') || e.target.closest('#btnInteract') || e.target.closest('#miniMapBtn')) return;
@@ -908,7 +914,6 @@ function gameLoop() {
             const pData = window.otherPlayers[id];
             if (!pData || (pData.location || 1) !== currentWorldLocation) return;
 
-            // Gambar Pet milik pemain lain jika sedang dipakai
             if (pData.pet && typeof drawOtherPlayerPet === 'function') {
                 drawOtherPlayerPet(ctx, id, pData, cameraX, cameraY, currentZoomScale);
             }
@@ -935,7 +940,6 @@ function gameLoop() {
         trees.forEach(tree => { if (tree.y <= player.y) drawTree(tree, cameraX, cameraY, currentZoomScale); });
     }
 
-    // Gambar Pet yang berjalan mengikuti di samping pemain sendiri
     if (typeof drawMyPlayerPet === 'function') {
         drawMyPlayerPet(ctx, cameraX, cameraY, currentZoomScale);
     }
@@ -1010,9 +1014,10 @@ function setupTouchAnalogStick() {
 window.triggerInteraction = async function() {
     if (!nearbyBuilding) return;
     if (typeof setKelasModalFullscreen === 'function') setKelasModalFullscreen(false);
+    if (nearbyBuilding.customBusMenu && typeof openBusDestinationModal === 'function') { openBusDestinationModal(); return; }
     if (currentWorldLocation === 3 && typeof handleKelasInteraction === 'function' && handleKelasInteraction(nearbyBuilding)) return;
     if (currentWorldLocation === 2 && typeof handlePantaiInteraction === 'function' && handlePantaiInteraction(nearbyBuilding)) return;
-    if (nearbyBuilding.customTamanAction && typeof openTamanModal === 'function') { openTamanModal(); return; }
+    if (currentWorldLocation === 4 && typeof handleGunungInteraction === 'function' && handleGunungInteraction(nearbyBuilding)) return;
     if (nearbyBuilding.targetUrl) { navigateToLocalHtml(nearbyBuilding.targetUrl); return; }
     if (nearbyBuilding.isPortal) { switchWorldLocation(nearbyBuilding.targetLocation); return; }
 
@@ -1112,8 +1117,12 @@ function renderMiniMap() {
         mCtx.drawImage(ASSETS.beach_bg, 0, 0, largeMapCanvas.width, largeMapCanvas.height);
     } else if (currentWorldLocation === 3 && typeof assetsLoaded !== 'undefined' && assetsLoaded.kelas_inside && ASSETS.kelas_inside) {
         mCtx.drawImage(ASSETS.kelas_inside, 0, 0, largeMapCanvas.width, largeMapCanvas.height);
+    } else if (currentWorldLocation === 4 && typeof assetsLoaded !== 'undefined' && assetsLoaded.gunung_bg && ASSETS.gunung_bg) {
+        mCtx.drawImage(ASSETS.gunung_bg, 0, 0, largeMapCanvas.width, largeMapCanvas.height);
+    } else if (currentWorldLocation === 4 && typeof assetsLoaded !== 'undefined' && assetsLoaded.rumput_bg && ASSETS.rumput_bg) {
+        mCtx.drawImage(ASSETS.rumput_bg, 0, 0, largeMapCanvas.width, largeMapCanvas.height);
     } else {
-        mCtx.fillStyle = (currentWorldLocation === 3) ? '#166534' : ((currentWorldLocation === 2) ? '#0284c7' : '#15803d');
+        mCtx.fillStyle = (currentWorldLocation === 3 || currentWorldLocation === 4) ? '#166534' : ((currentWorldLocation === 2) ? '#0284c7' : '#15803d');
         mCtx.fillRect(0, 0, largeMapCanvas.width, largeMapCanvas.height);
     }
 
@@ -1416,7 +1425,6 @@ window.handleLogout = function() {
     if (typeof closeEditCharacterModal === 'function') closeEditCharacterModal();
     if (typeof closeOnlinePlayersModal === 'function') closeOnlinePlayersModal();
     if (typeof closeModal === 'function') closeModal();
-    if (typeof closeTamanModal === 'function') closeTamanModal();
     if (typeof closeKickConfirmModal === 'function') closeKickConfirmModal();
     if (typeof closeBuyConfirmModal === 'function') closeBuyConfirmModal();
     if (myPlayerRef) { myPlayerRef.remove(); myPlayerRef = null; }
