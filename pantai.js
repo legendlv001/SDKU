@@ -1,6 +1,8 @@
 // ==========================================
 // KONFIGURASI, VISUAL & INTERAKSI KHUSUS LOKASI 2 (PANTAI)
-// Satu Sheet "pantai": Kolom A-D = Toko | Kolom E-J = Data Pemain
+// Sheet "pantai":
+// Kolom A: Nama Barang | Kolom B: Harga Tiket | Kolom C: Harga Koin Nelayan | Kolom D: Keterangan (t/n/i/u)
+// Kolom E-J: Data Pemain (Nama, Nyawa, LvPancing, LvKeranjang, KoinNelayan, TasIkan)
 // ==========================================
 
 const PANTAI_APPS_SCRIPT_URL = (typeof APPS_SCRIPT_URL !== 'undefined' && APPS_SCRIPT_URL && APPS_SCRIPT_URL.startsWith('http'))
@@ -61,7 +63,75 @@ if (typeof MAP_CONFIGS !== 'undefined') {
 }
 
 // ==========================================
-// KATALOG TANGKAPAN & HARGA DINAMIS DARI SHEET "pantai" (KOLOM A - D)
+// POP-UP NOTIFIKASI IN-GAME (PENGGANTI ALERT BROWSER)
+// ==========================================
+let pantaiPopupTimer = null;
+
+window.closePantaiPopup = function() {
+    clearTimeout(pantaiPopupTimer);
+    const el = document.getElementById('pantaiCustomPopup');
+    if (el) el.remove();
+};
+
+window.showPantaiPopup = function(message, type = 'warning') {
+    closePantaiPopup();
+
+    const styles = {
+        warning: {
+            border: 'border-amber-400',
+            badgeBg: 'bg-amber-400/20 text-amber-300',
+            icon: '⚠️',
+            title: 'Perhatian',
+            btnBg: 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+        },
+        error: {
+            border: 'border-rose-500',
+            badgeBg: 'bg-rose-500/20 text-rose-300',
+            icon: '❌',
+            title: 'Gagal',
+            btnBg: 'bg-rose-500 hover:bg-rose-400 text-white'
+        },
+        success: {
+            border: 'border-emerald-400',
+            badgeBg: 'bg-emerald-400/20 text-emerald-300',
+            icon: '✅',
+            title: 'Berhasil',
+            btnBg: 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
+        }
+    };
+
+    const st = styles[type] || styles.warning;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'pantaiCustomPopup';
+    overlay.className = 'fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4';
+    overlay.onclick = function(e) {
+        if (e.target === overlay) closePantaiPopup();
+    };
+
+    overlay.innerHTML = `
+        <div class="w-full max-w-xs sm:max-w-sm bg-slate-900 border-2 ${st.border} rounded-3xl p-5 shadow-2xl text-center transform transition-all scale-100">
+            <div class="w-12 h-12 mx-auto mb-2.5 rounded-2xl ${st.badgeBg} flex items-center justify-center text-2xl">
+                ${st.icon}
+            </div>
+            <h3 class="text-sm font-extrabold text-white mb-1.5">${st.title}</h3>
+            <p class="text-xs sm:text-sm text-slate-200 leading-relaxed mb-4">${message}</p>
+            <button type="button" onclick="closePantaiPopup()" class="w-full py-2.5 ${st.btnBg} font-extrabold rounded-xl text-xs shadow-md active:scale-95 transition cursor-pointer">
+                OKE
+            </button>
+        </div>
+    `;
+
+    document.body.appendChild(overlay);
+
+    // Otomatis menutup setelah 4 detik jika tidak diklik
+    pantaiPopupTimer = setTimeout(() => {
+        closePantaiPopup();
+    }, 4000);
+};
+
+// ==========================================
+// KATALOG BAWAAN (TERTIMPA OTOMATIS OLEH SHEET "pantai" KOLOM A-D)
 // ==========================================
 const PANTAI_FISH_CATALOG = [
     { id: 'botol_bekas', name: 'Botol Plastik Bekas', icon: '🧴', price: 1, rarity: 'Sampah', minRodLv: 0, maxRodLv: 6, baseWeight: 38 },
@@ -84,48 +154,100 @@ const PANTAI_FISH_CATALOG = [
     { id: 'paus_biru', name: 'Paus Biru Legendaris', icon: '🐋', price: 180, rarity: 'Mitos', minRodLv: 10, maxRodLv: 10, baseWeight: 10 }
 ];
 
-const PANTAI_SHOP_PRICES = {
-    refillLifeTicketCost: 10, // ID Kolom A: beli_nyawa
-    rodBaseUpgradeCost: 20,   // ID Kolom A: up_pancing (dikalikan level berikutnya)
-    basketBaseUpgradeCost: 15 // ID Kolom A: up_keranjang (dikalikan level berikutnya)
+const PANTAI_SHOP_CONFIG = {
+    ticketOffers: [
+        { name: 'Tukar 1 Tiket Sekolah', ticketPrice: 0, coinPrice: 50, ticketGain: 1 }
+    ],
+    lifeOffer: {
+        name: 'Isi Ulang Nyawa Penuh',
+        ticketPrice: 10,
+        coinPrice: 0
+    },
+    rodUpgrade: {
+        name: 'Alat Pancing',
+        baseCoinPrice: 20
+    },
+    basketUpgrade: {
+        name: 'Keranjang Ikan',
+        baseCoinPrice: 15
+    }
 };
 
 let isTokoPantaiPricesLoaded = false;
+
+function normalizeMatchText(str) {
+    return String(str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
 
 async function loadTokoPantaiPricesFromSheet(forceReload = false) {
     if (isTokoPantaiPricesLoaded && !forceReload) return;
     if (typeof getSheetCsvUrl !== 'function') return;
 
     try {
-        // Membaca Kolom A - D langsung dari sheet "pantai"
         const res = await fetch(`${getSheetCsvUrl('pantai')}&_t=${Date.now()}`);
         if (!res.ok) return;
         const csvText = await res.text();
         const lines = csvText.split('\n').map(l => l.trim()).filter(Boolean);
 
+        const loadedTicketOffers = [];
+        let fishCursorIndex = 0;
+
         for (let i = 1; i < lines.length; i++) {
             const cols = lines[i].split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(c => c.replace(/^"|"$/g, '').trim());
-            const itemId = (cols[0] || '').toLowerCase(); // Kolom A
-            const itemName = (cols[1] || '').trim();      // Kolom B
-            const itemRarity = (cols[2] || '').trim();    // Kolom C
-            const parsedPrice = parseInt((cols[3] || '').replace(/[^0-9]/g, ''), 10); // Kolom D
+            const itemName = (cols[0] || '').trim();
+            const ticketPrice = parseInt((cols[1] || '0').replace(/[^0-9]/g, ''), 10) || 0;
+            const coinPrice = parseInt((cols[2] || '0').replace(/[^0-9]/g, ''), 10) || 0;
+            const codeType = (cols[3] || '').trim().toLowerCase();
 
-            if (!itemId || isNaN(parsedPrice)) continue;
+            if (!itemName || !codeType) continue;
 
-            if (itemId === 'beli_nyawa') {
-                PANTAI_SHOP_PRICES.refillLifeTicketCost = parsedPrice;
-            } else if (itemId === 'up_pancing') {
-                PANTAI_SHOP_PRICES.rodBaseUpgradeCost = parsedPrice;
-            } else if (itemId === 'up_keranjang') {
-                PANTAI_SHOP_PRICES.basketBaseUpgradeCost = parsedPrice;
-            } else {
-                const fishObj = PANTAI_FISH_CATALOG.find(f => f.id.toLowerCase() === itemId);
+            if (codeType === 't') {
+                const numMatch = itemName.match(/(\d+)/);
+                const ticketGain = numMatch ? Math.max(1, parseInt(numMatch[1], 10)) : 1;
+                loadedTicketOffers.push({
+                    name: itemName,
+                    ticketPrice: ticketPrice,
+                    coinPrice: coinPrice,
+                    ticketGain: ticketGain
+                });
+            } else if (codeType === 'n') {
+                PANTAI_SHOP_CONFIG.lifeOffer = {
+                    name: itemName,
+                    ticketPrice: ticketPrice,
+                    coinPrice: coinPrice
+                };
+            } else if (codeType === 'u') {
+                const lowerName = itemName.toLowerCase();
+                if (lowerName.includes('keranjang') || lowerName.includes('tas') || lowerName.includes('basket')) {
+                    PANTAI_SHOP_CONFIG.basketUpgrade = {
+                        name: itemName,
+                        baseCoinPrice: coinPrice > 0 ? coinPrice : 15
+                    };
+                } else {
+                    PANTAI_SHOP_CONFIG.rodUpgrade = {
+                        name: itemName,
+                        baseCoinPrice: coinPrice > 0 ? coinPrice : 20
+                    };
+                }
+            } else if (codeType === 'i') {
+                const normSheetName = normalizeMatchText(itemName);
+                let fishObj = PANTAI_FISH_CATALOG.find(f =>
+                    normalizeMatchText(f.name) === normSheetName ||
+                    normalizeMatchText(f.id) === normSheetName
+                );
+                if (!fishObj && fishCursorIndex < PANTAI_FISH_CATALOG.length) {
+                    fishObj = PANTAI_FISH_CATALOG[fishCursorIndex];
+                }
                 if (fishObj) {
-                    fishObj.price = parsedPrice;
-                    if (itemName) fishObj.name = itemName;
-                    if (itemRarity) fishObj.rarity = itemRarity;
+                    fishObj.name = itemName;
+                    fishObj.price = coinPrice > 0 ? coinPrice : fishObj.price;
+                    fishCursorIndex++;
                 }
             }
+        }
+
+        if (loadedTicketOffers.length > 0) {
+            PANTAI_SHOP_CONFIG.ticketOffers = loadedTicketOffers;
         }
         isTokoPantaiPricesLoaded = true;
     } catch (err) {
@@ -265,11 +387,19 @@ function getTotalFishCount(bagObj) {
 }
 
 function getRodUpgradeCost(currentLv) {
-    return (currentLv + 1) * PANTAI_SHOP_PRICES.rodBaseUpgradeCost;
+    return (currentLv + 1) * PANTAI_SHOP_CONFIG.rodUpgrade.baseCoinPrice;
 }
 
 function getBasketUpgradeCost(currentLv) {
-    return (currentLv + 1) * PANTAI_SHOP_PRICES.basketBaseUpgradeCost;
+    return (currentLv + 1) * PANTAI_SHOP_CONFIG.basketUpgrade.baseCoinPrice;
+}
+
+function formatLifePriceLabel() {
+    const offer = PANTAI_SHOP_CONFIG.lifeOffer;
+    const parts = [];
+    if (offer.ticketPrice > 0) parts.push(`${offer.ticketPrice} 🎟️`);
+    if (offer.coinPrice > 0) parts.push(`${offer.coinPrice} 🪙`);
+    return parts.length > 0 ? parts.join(' / ') : 'Gratis';
 }
 
 function renderLivesHearts(lives) {
@@ -392,7 +522,7 @@ window.openFishingModal = async function() {
     const totalFish = getTotalFishCount(profile.bag);
     const isOutOfLives = profile.lives <= 0;
     const isBasketFull = totalFish >= maxCap;
-    const refillCost = PANTAI_SHOP_PRICES.refillLifeTicketCost;
+    const lifePriceText = formatLifePriceLabel();
 
     let initialStatusMsg = 'Air laut jernih! Tekan tombol di bawah untuk melempar kail pancing.';
     let initialIcon = '🎣';
@@ -403,8 +533,8 @@ window.openFishingModal = async function() {
     if (isOutOfLives) {
         initialIcon = '💔';
         initialWaterClass = 'relative bg-gradient-to-b from-rose-950 to-slate-950 border-2 border-rose-500/60 rounded-3xl p-6 sm:p-10 flex flex-col items-center justify-center min-h-[240px] sm:min-h-[300px] transition-all';
-        initialStatusMsg = `Nyawa memancingmu sudah HABIS (0/${MAX_FISHING_LIVES})! Beli isi ulang nyawa di Pasar Ikan seharga ${refillCost} 🎟️ Tiket.`;
-        btnLabel = `🏪 Beli Nyawa di Pasar Ikan (${refillCost} 🎟️)`;
+        initialStatusMsg = `Nyawa memancingmu sudah HABIS (0/${MAX_FISHING_LIVES})! Beli isi ulang nyawa di Pasar Ikan (${lifePriceText}).`;
+        btnLabel = `🏪 Beli Nyawa di Pasar Ikan (${lifePriceText})`;
         btnClass = 'w-full py-4 bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-extrabold rounded-2xl text-base shadow-lg transition cursor-pointer';
     } else if (isBasketFull) {
         initialIcon = '🧺';
@@ -423,11 +553,11 @@ window.openFishingModal = async function() {
                         <span id="fishingLivesDisplay" class="text-sm sm:text-base font-extrabold text-rose-400 mt-0.5">${renderLivesHearts(profile.lives)} (${profile.lives}/${MAX_FISHING_LIVES})</span>
                     </div>
                     <div class="bg-slate-800/95 px-3 py-2.5 rounded-2xl border border-sky-500/40 flex flex-col items-center">
-                        <span class="text-[10px] text-slate-400 font-bold uppercase">Alat Pancing</span>
+                        <span class="text-[10px] text-slate-400 font-bold uppercase">${PANTAI_SHOP_CONFIG.rodUpgrade.name}</span>
                         <span class="text-sm sm:text-base font-extrabold text-sky-300 mt-0.5">🎣 Lv.${profile.rodLevel} / ${MAX_GEAR_LEVEL}</span>
                     </div>
                     <div class="bg-slate-800/95 px-3 py-2.5 rounded-2xl border border-amber-500/40 flex flex-col items-center">
-                        <span class="text-[10px] text-slate-400 font-bold uppercase">Keranjang (Lv.${profile.basketLevel})</span>
+                        <span class="text-[10px] text-slate-400 font-bold uppercase">${PANTAI_SHOP_CONFIG.basketUpgrade.name} (Lv.${profile.basketLevel})</span>
                         <span id="fishingBagCount" class="text-sm sm:text-base font-extrabold text-yellow-400 mt-0.5">🧺 ${totalFish} / ${maxCap}</span>
                     </div>
                     <div class="bg-slate-800/95 px-3 py-2.5 rounded-2xl border border-emerald-500/40 flex flex-col items-center">
@@ -451,7 +581,7 @@ window.openFishingModal = async function() {
                         ${btnLabel}
                     </button>
                     <button type="button" onclick="openFishShopModal()" class="w-full py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sky-300 font-bold rounded-2xl text-xs transition cursor-pointer">
-                        🏪 Buka Pasar Ikan (Jual Hasil, Upgrade Pancing & Keranjang, Beli Nyawa)
+                        🏪 Buka Pasar Ikan (Jual Ikan, Upgrade Alat, Beli Nyawa & Tukar Tiket)
                     </button>
                 </div>
             </div>
@@ -480,7 +610,7 @@ function handleFishingFailurePenalty(reasonText) {
     const profile = getFishingProfile();
     profile.lives = Math.max(0, profile.lives - 1);
     saveFishingProfile(profile, true);
-    const refillCost = PANTAI_SHOP_PRICES.refillLifeTicketCost;
+    const lifePriceText = formatLifePriceLabel();
 
     const waterBox = document.getElementById('fishingWaterBox');
     const iconEl = document.getElementById('fishingAnimIcon');
@@ -496,10 +626,10 @@ function handleFishingFailurePenalty(reasonText) {
         if (waterBox) waterBox.className = 'relative bg-gradient-to-b from-rose-950 to-slate-950 border-2 border-rose-500 rounded-3xl p-6 sm:p-10 flex flex-col items-center justify-center min-h-[240px] sm:min-h-[300px] flex-1';
         if (iconEl) iconEl.textContent = '💔';
         if (statusEl) {
-            statusEl.innerHTML = `<span class="text-rose-300 font-extrabold block mb-1">${reasonText} (-1 Nyawa)</span>Nyawa memancingmu sudah HABIS! Beli isi ulang nyawa di Pasar Ikan seharga <strong>${refillCost} 🎟️ Tiket</strong>.`;
+            statusEl.innerHTML = `<span class="text-rose-300 font-extrabold block mb-1">${reasonText} (-1 Nyawa)</span>Nyawa memancingmu sudah HABIS! Beli isi ulang nyawa di Pasar Ikan (<strong>${lifePriceText}</strong>).`;
         }
         if (btnEl) {
-            btnEl.textContent = `🏪 Beli Nyawa di Pasar Ikan (${refillCost} 🎟️)`;
+            btnEl.textContent = `🏪 Beli Nyawa di Pasar Ikan (${lifePriceText})`;
             btnEl.className = 'w-full py-4 bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-extrabold rounded-2xl text-base shadow-lg cursor-pointer';
         }
     } else {
@@ -580,7 +710,7 @@ window.handleFishingButtonClick = function() {
         iconEl.textContent = caught.icon;
         statusEl.innerHTML = `
             <span class="text-emerald-300 font-extrabold text-base sm:text-lg block mb-1">🎉 Berhasil Mendapat ${caught.name}!</span>
-            <span class="text-xs sm:text-sm text-slate-200">Kategori: <strong>${caught.rarity}</strong> • Harga Jual: <strong class="text-yellow-300">+${caught.price} 🪙 Koin Nelayan</strong></span>
+            <span class="text-xs sm:text-sm text-slate-200">Harga Jual: <strong class="text-yellow-300">+${caught.price} 🪙 Koin Nelayan</strong></span>
             ${isNowFull ? `<span class="block mt-2 text-amber-300 font-extrabold text-xs">⚠️ Keranjang ikan sudah PENUH (${newTotal}/${maxCap})! Segera jual ke Pasar Ikan.</span>` : ''}
         `;
 
@@ -595,7 +725,7 @@ window.handleFishingButtonClick = function() {
 };
 
 // ==========================================
-// 4. PASAR IKAN PANTAI (HARGA LANGSUNG DARI SHEET "pantai" KOLOM A-D)
+// 4. PASAR IKAN PANTAI (KODE: t = TIKET, n = NYAWA, u = UPGRADE, i = IKAN)
 // ==========================================
 window.openFishShopModal = async function(forceRefreshPrices = false) {
     clearTimeout(fishingTimer);
@@ -624,12 +754,61 @@ window.openFishShopModal = async function(forceRefreshPrices = false) {
     const profile = getFishingProfile();
     const maxCap = getBasketCapacity(profile.basketLevel);
     const currentTickets = (typeof playerTickets !== 'undefined') ? playerTickets : 0;
-    const refillCost = PANTAI_SHOP_PRICES.refillLifeTicketCost;
 
+    // 1. Bagian Kode 'n' (Beli / Isi Ulang Nyawa)
+    const lifeOffer = PANTAI_SHOP_CONFIG.lifeOffer;
+    const needLifeRefill = profile.lives < MAX_FISHING_LIVES;
+    let lifeButtonsHtml = '';
+    if (!needLifeRefill) {
+        lifeButtonsHtml = `<span class="px-2.5 py-1 bg-slate-800 text-emerald-400 font-bold rounded-lg text-[10px]">Nyawa Penuh</span>`;
+    } else {
+        const btns = [];
+        if (lifeOffer.ticketPrice > 0) {
+            btns.push(`<button type="button" onclick="buyFishingLife('ticket')" class="px-2.5 py-1.5 bg-rose-500 hover:bg-rose-400 active:scale-95 text-white font-extrabold rounded-lg text-[10px] shadow cursor-pointer">${lifeOffer.ticketPrice} 🎟️</button>`);
+        }
+        if (lifeOffer.coinPrice > 0) {
+            btns.push(`<button type="button" onclick="buyFishingLife('coin')" class="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-extrabold rounded-lg text-[10px] shadow cursor-pointer">${lifeOffer.coinPrice} 🪙</button>`);
+        }
+        lifeButtonsHtml = `<div class="flex items-center gap-1 shrink-0">${btns.join('')}</div>`;
+    }
+
+    // 2. Bagian Kode 't' (Tukar Koin Nelayan <-> Tiket)
+    const ticketOffersHtml = PANTAI_SHOP_CONFIG.ticketOffers.map((offer, idx) => {
+        if (offer.coinPrice > 0) {
+            return `
+                <div class="p-2.5 rounded-xl bg-indigo-950/50 border border-indigo-500/40 flex items-center justify-between gap-2">
+                    <div>
+                        <div class="text-xs font-extrabold text-indigo-200">🎟️ ${offer.name}</div>
+                        <div class="text-[10px] text-slate-300">Dapat <strong>+${offer.ticketGain} 🎟️ Tiket</strong> • Harga: <strong class="text-amber-300">${offer.coinPrice} 🪙</strong></div>
+                    </div>
+                    <button type="button" onclick="exchangeCoinsForTicket(${idx})" class="px-3 py-1.5 bg-indigo-500 hover:bg-indigo-400 active:scale-95 text-white font-extrabold rounded-lg text-[10px] shadow shrink-0 cursor-pointer">
+                        Tukar (${offer.coinPrice} 🪙)
+                    </button>
+                </div>
+            `;
+        } else if (offer.ticketPrice > 0) {
+            const numMatch = offer.name.match(/(\d+)/);
+            const coinGain = numMatch ? Math.max(1, parseInt(numMatch[1], 10)) : 20;
+            return `
+                <div class="p-2.5 rounded-xl bg-indigo-950/50 border border-indigo-500/40 flex items-center justify-between gap-2">
+                    <div>
+                        <div class="text-xs font-extrabold text-indigo-200">🪙 ${offer.name}</div>
+                        <div class="text-[10px] text-slate-300">Dapat <strong>+${coinGain} 🪙 Koin</strong> • Harga: <strong class="text-rose-300">${offer.ticketPrice} 🎟️</strong></div>
+                    </div>
+                    <button type="button" onclick="exchangeTicketForCoins(${idx}, ${coinGain})" class="px-3 py-1.5 bg-indigo-500 hover:bg-indigo-400 active:scale-95 text-white font-extrabold rounded-lg text-[10px] shadow shrink-0 cursor-pointer">
+                        Tukar (${offer.ticketPrice} 🎟️)
+                    </button>
+                </div>
+            `;
+        }
+        return '';
+    }).join('');
+
+    // 3. Bagian Kode 'i' (Isi Keranjang & Jual Ikan Menjadi Koin Nelayan)
     let totalAllValue = 0;
     let totalAllCount = 0;
-
     let caughtItemsHtml = '';
+
     PANTAI_FISH_CATALOG.forEach(fish => {
         const qty = Number(profile.bag[fish.id]) || 0;
         if (qty <= 0) return;
@@ -644,7 +823,7 @@ window.openFishShopModal = async function(forceRefreshPrices = false) {
                     <span class="text-xl shrink-0">${fish.icon}</span>
                     <div class="min-w-0">
                         <div class="text-xs font-extrabold text-white truncate">${fish.name} <span class="text-yellow-400">(${qty}x)</span></div>
-                        <div class="text-[10px] text-slate-400">${fish.rarity} • <span class="text-emerald-300 font-bold">${fish.price} 🪙/item</span></div>
+                        <div class="text-[10px] text-slate-400">Harga Jual: <span class="text-emerald-300 font-bold">${fish.price} 🪙/item</span></div>
                     </div>
                 </div>
                 <button type="button" onclick="sellSingleFishType('${fish.id}')" class="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-extrabold rounded-lg text-[10px] shadow shrink-0 cursor-pointer">
@@ -669,7 +848,6 @@ window.openFishShopModal = async function(forceRefreshPrices = false) {
     const basketNextCost = getBasketUpgradeCost(profile.basketLevel);
     const isRodMax = profile.rodLevel >= MAX_GEAR_LEVEL;
     const isBasketMax = profile.basketLevel >= MAX_GEAR_LEVEL;
-    const needLifeRefill = profile.lives < MAX_FISHING_LIVES;
 
     if (modalContent) {
         modalContent.innerHTML = `
@@ -689,26 +867,26 @@ window.openFishShopModal = async function(forceRefreshPrices = false) {
                     </div>
                 </div>
 
+                <!-- Kode 'n': Isi Ulang Nyawa -->
                 <div class="p-2.5 rounded-xl bg-rose-950/50 border border-rose-500/40 flex items-center justify-between gap-2">
                     <div>
-                        <div class="text-xs font-extrabold text-rose-200">❤️ Isi Ulang Nyawa Penuh (${MAX_FISHING_LIVES}/${MAX_FISHING_LIVES})</div>
-                        <div class="text-[10px] text-slate-300">Harga: <strong class="text-yellow-300">${refillCost} 🎟️ Tiket</strong></div>
+                        <div class="text-xs font-extrabold text-rose-200">❤️ ${lifeOffer.name} (${MAX_FISHING_LIVES}/${MAX_FISHING_LIVES})</div>
+                        <div class="text-[10px] text-slate-300">Harga: <strong class="text-yellow-300">${formatLifePriceLabel()}</strong></div>
                     </div>
-                    ${needLifeRefill
-                        ? `<button type="button" onclick="buyFishingLifeWithTickets()" class="px-3 py-1.5 bg-rose-500 hover:bg-rose-400 active:scale-95 text-white font-extrabold rounded-lg text-[10px] shadow shrink-0 cursor-pointer">
-                               Beli (${refillCost} 🎟️)
-                           </button>`
-                        : `<span class="px-2.5 py-1 bg-slate-800 text-emerald-400 font-bold rounded-lg text-[10px]">Nyawa Penuh</span>`
-                    }
+                    ${lifeButtonsHtml}
                 </div>
 
+                <!-- Kode 't': Tukar Tiket <-> Koin Nelayan -->
+                ${ticketOffersHtml ? `<div class="space-y-1.5">${ticketOffersHtml}</div>` : ''}
+
+                <!-- Kode 'u': Upgrade Alat (Hanya Pakai Koin Nelayan) -->
                 <div class="space-y-2">
-                    <div class="text-[10px] font-extrabold text-sky-300 uppercase tracking-wider">⬆️ Upgrade Alat (Max Lv.${MAX_GEAR_LEVEL})</div>
+                    <div class="text-[10px] font-extrabold text-sky-300 uppercase tracking-wider">⬆️ Upgrade Alat (Pakai 🪙 Koin Nelayan)</div>
                     
                     <div class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-between gap-2">
                         <div>
-                            <div class="text-xs font-extrabold text-white">🎣 Alat Pancing <span class="text-sky-400">Lv.${profile.rodLevel}</span></div>
-                            <div class="text-[10px] text-slate-400">${isRodMax ? 'Level Maksimal! Bisa menangkap semua ikan legendaris.' : 'Upgrade agar dapat ikan lebih besar & kurangi sampah.'}</div>
+                            <div class="text-xs font-extrabold text-white">🎣 ${PANTAI_SHOP_CONFIG.rodUpgrade.name} <span class="text-sky-400">Lv.${profile.rodLevel}</span></div>
+                            <div class="text-[10px] text-slate-400">${isRodMax ? 'Level Maksimal! Bisa menangkap semua ikan.' : 'Upgrade agar dapat ikan lebih besar & kurangi sampah.'}</div>
                         </div>
                         ${isRodMax
                             ? `<span class="px-2.5 py-1 bg-emerald-950 text-emerald-400 font-extrabold rounded-lg text-[10px]">MAX</span>`
@@ -720,7 +898,7 @@ window.openFishShopModal = async function(forceRefreshPrices = false) {
 
                     <div class="p-2.5 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-between gap-2">
                         <div>
-                            <div class="text-xs font-extrabold text-white">🧺 Keranjang Ikan <span class="text-amber-400">Lv.${profile.basketLevel}</span></div>
+                            <div class="text-xs font-extrabold text-white">🧺 ${PANTAI_SHOP_CONFIG.basketUpgrade.name} <span class="text-amber-400">Lv.${profile.basketLevel}</span></div>
                             <div class="text-[10px] text-slate-400">Kapasitas saat ini: <strong>${maxCap} item</strong> ${isBasketMax ? '(Maksimal)' : `(+1 slot tiap naik level)`}</div>
                         </div>
                         ${isBasketMax
@@ -732,10 +910,11 @@ window.openFishShopModal = async function(forceRefreshPrices = false) {
                     </div>
                 </div>
 
+                <!-- Kode 'i': Jual Hasil Pancingan (Hanya Jadi Koin Nelayan) -->
                 <div class="space-y-2">
                     <div class="flex items-center justify-between">
                         <span class="text-[10px] font-extrabold text-emerald-300 uppercase tracking-wider">🐟 Isi Keranjang (${totalAllCount}/${maxCap})</span>
-                        <span class="text-[9px] text-slate-400">Dijual menjadi 🪙 Koin Nelayan</span>
+                        <span class="text-[9px] text-slate-400">Dijual jadi 🪙 Koin Nelayan</span>
                     </div>
                     <div class="flex flex-col gap-1.5">
                         ${caughtItemsHtml}
@@ -770,24 +949,61 @@ window.openFishShopModal = async function(forceRefreshPrices = false) {
 };
 
 // ==========================================
-// AKSI TRANSAKSI DI PASAR IKAN
+// AKSI TRANSAKSI DI PASAR IKAN (SEMUA PAKAI POP-UP IN-GAME)
 // ==========================================
-window.buyFishingLifeWithTickets = function() {
+window.buyFishingLife = function(payWith = 'ticket') {
     const profile = getFishingProfile();
     if (profile.lives >= MAX_FISHING_LIVES) {
-        alert("Nyawa memancingmu masih penuh!");
+        showPantaiPopup("Nyawa memancingmu masih penuh!", "warning");
         return;
     }
 
-    const refillCost = PANTAI_SHOP_PRICES.refillLifeTicketCost;
-    const currentTickets = (typeof playerTickets !== 'undefined') ? playerTickets : 0;
-    if (currentTickets < refillCost) {
-        alert(`Tiket tidak cukup! Dibutuhkan ${refillCost} 🎟️ Tiket (Tiketmu saat ini: ${currentTickets}).`);
+    const offer = PANTAI_SHOP_CONFIG.lifeOffer;
+
+    if (payWith === 'coin' && offer.coinPrice > 0) {
+        if (profile.fishCoins < offer.coinPrice) {
+            showPantaiPopup(`Koin Nelayan tidak cukup! Butuh <strong>${offer.coinPrice} 🪙 Koin</strong> (Koinmu: <strong>${profile.fishCoins} 🪙</strong>).`, "warning");
+            return;
+        }
+        profile.fishCoins -= offer.coinPrice;
+    } else {
+        const cost = offer.ticketPrice;
+        const currentTickets = (typeof playerTickets !== 'undefined') ? playerTickets : 0;
+        if (currentTickets < cost) {
+            showPantaiPopup(`Tiket tidak cukup! Dibutuhkan <strong>${cost} 🎟️ Tiket</strong> (Tiketmu saat ini: <strong>${currentTickets} 🎟️</strong>).`, "warning");
+            return;
+        }
+        if (typeof playerTickets !== 'undefined') {
+            playerTickets -= cost;
+            if (typeof savePlayerPointsToFirebase === 'function') {
+                savePlayerPointsToFirebase();
+            } else if (typeof updatePointsDisplay === 'function') {
+                updatePointsDisplay();
+            }
+        }
+    }
+
+    profile.lives = MAX_FISHING_LIVES;
+    saveFishingProfile(profile, true);
+    openFishShopModal();
+    showPantaiPopup(`Nyawa memancing berhasil diisi penuh (<strong>${MAX_FISHING_LIVES}/${MAX_FISHING_LIVES} ❤️</strong>)!`, "success");
+};
+
+window.exchangeCoinsForTicket = function(offerIndex) {
+    const offer = PANTAI_SHOP_CONFIG.ticketOffers[offerIndex];
+    if (!offer || offer.coinPrice <= 0) return;
+
+    const profile = getFishingProfile();
+    if (profile.fishCoins < offer.coinPrice) {
+        showPantaiPopup(`Koin Nelayan tidak cukup! Butuh <strong>${offer.coinPrice} 🪙 Koin Nelayan</strong> (Koinmu: <strong>${profile.fishCoins} 🪙</strong>).`, "warning");
         return;
     }
+
+    profile.fishCoins -= offer.coinPrice;
+    saveFishingProfile(profile, true);
 
     if (typeof playerTickets !== 'undefined') {
-        playerTickets -= refillCost;
+        playerTickets += offer.ticketGain;
         if (typeof savePlayerPointsToFirebase === 'function') {
             savePlayerPointsToFirebase();
         } else if (typeof updatePointsDisplay === 'function') {
@@ -795,9 +1011,34 @@ window.buyFishingLifeWithTickets = function() {
         }
     }
 
-    profile.lives = MAX_FISHING_LIVES;
+    openFishShopModal();
+    showPantaiPopup(`Berhasil menukar <strong>${offer.coinPrice} 🪙</strong> menjadi <strong>+${offer.ticketGain} 🎟️ Tiket</strong>!`, "success");
+};
+
+window.exchangeTicketForCoins = function(offerIndex, coinGain) {
+    const offer = PANTAI_SHOP_CONFIG.ticketOffers[offerIndex];
+    if (!offer || offer.ticketPrice <= 0) return;
+
+    const currentTickets = (typeof playerTickets !== 'undefined') ? playerTickets : 0;
+    if (currentTickets < offer.ticketPrice) {
+        showPantaiPopup(`Tiket tidak cukup! Butuh <strong>${offer.ticketPrice} 🎟️ Tiket</strong> (Tiketmu: <strong>${currentTickets} 🎟️</strong>).`, "warning");
+        return;
+    }
+
+    if (typeof playerTickets !== 'undefined') {
+        playerTickets -= offer.ticketPrice;
+        if (typeof savePlayerPointsToFirebase === 'function') {
+            savePlayerPointsToFirebase();
+        } else if (typeof updatePointsDisplay === 'function') {
+            updatePointsDisplay();
+        }
+    }
+
+    const profile = getFishingProfile();
+    profile.fishCoins += coinGain;
     saveFishingProfile(profile, true);
     openFishShopModal();
+    showPantaiPopup(`Berhasil menukar <strong>${offer.ticketPrice} 🎟️</strong> menjadi <strong>+${coinGain} 🪙 Koin Nelayan</strong>!`, "success");
 };
 
 window.upgradeFishingRod = function() {
@@ -806,7 +1047,7 @@ window.upgradeFishingRod = function() {
 
     const cost = getRodUpgradeCost(profile.rodLevel);
     if (profile.fishCoins < cost) {
-        alert(`Koin Nelayan tidak cukup! Butuh ${cost} 🪙 Koin Nelayan (Koinmu: ${profile.fishCoins} 🪙). Jual hasil pancingan terlebih dahulu.`);
+        showPantaiPopup(`Koin Nelayan tidak cukup! Butuh <strong>${cost} 🪙 Koin Nelayan</strong> (Koinmu: <strong>${profile.fishCoins} 🪙</strong>).`, "warning");
         return;
     }
 
@@ -814,6 +1055,7 @@ window.upgradeFishingRod = function() {
     profile.rodLevel += 1;
     saveFishingProfile(profile, true);
     openFishShopModal();
+    showPantaiPopup(`<strong>${PANTAI_SHOP_CONFIG.rodUpgrade.name}</strong> naik ke <strong>Lv.${profile.rodLevel}</strong>!`, "success");
 };
 
 window.upgradeFishBasket = function() {
@@ -822,7 +1064,7 @@ window.upgradeFishBasket = function() {
 
     const cost = getBasketUpgradeCost(profile.basketLevel);
     if (profile.fishCoins < cost) {
-        alert(`Koin Nelayan tidak cukup! Butuh ${cost} 🪙 Koin Nelayan (Koinmu: ${profile.fishCoins} 🪙). Jual hasil pancingan terlebih dahulu.`);
+        showPantaiPopup(`Koin Nelayan tidak cukup! Butuh <strong>${cost} 🪙 Koin Nelayan</strong> (Koinmu: <strong>${profile.fishCoins} 🪙</strong>).`, "warning");
         return;
     }
 
@@ -830,6 +1072,7 @@ window.upgradeFishBasket = function() {
     profile.basketLevel += 1;
     saveFishingProfile(profile, true);
     openFishShopModal();
+    showPantaiPopup(`<strong>${PANTAI_SHOP_CONFIG.basketUpgrade.name}</strong> naik ke <strong>Lv.${profile.basketLevel}</strong> (Kapasitas: <strong>${getBasketCapacity(profile.basketLevel)} item</strong>)!`, "success");
 };
 
 window.sellSingleFishType = function(fishId) {
@@ -846,6 +1089,7 @@ window.sellSingleFishType = function(fishId) {
     saveFishingProfile(profile, true);
 
     openFishShopModal();
+    showPantaiPopup(`Terjual <strong>${qty}x ${fish.name}</strong> seharga <strong>+${earnedCoins} 🪙 Koin Nelayan</strong>!`, "success");
 };
 
 window.sellAllCaughtFish = function() {
@@ -866,4 +1110,5 @@ window.sellAllCaughtFish = function() {
     saveFishingProfile(profile, true);
 
     openFishShopModal();
+    showPantaiPopup(`Semua tangkapan terjual seharga <strong>+${earnedCoins} 🪙 Koin Nelayan</strong>!`, "success");
 };
