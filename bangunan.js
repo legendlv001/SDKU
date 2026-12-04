@@ -4,6 +4,7 @@
 const ASSETS = {
     tree: new Image(), 
     kelapa: new Image(), 
+    pinus: new Image(),
     kelas: new Image(), 
     perpus: new Image(), 
     gor: new Image(), 
@@ -24,6 +25,7 @@ const ASSETS = {
 let assetsLoaded = { 
     tree: false, 
     kelapa: false, 
+    pinus: false,
     kelas: false, 
     perpus: false, 
     gor: false, 
@@ -43,6 +45,7 @@ let assetsLoaded = {
 
 ASSETS.tree.src = 'assets/tree.png'; 
 ASSETS.kelapa.src = 'assets/kelapa.png'; 
+ASSETS.pinus.src = 'assets/pinus.png';
 ASSETS.kelas.src = 'assets/kelas.png'; 
 ASSETS.perpus.src = 'assets/perpus.png'; 
 ASSETS.gor.src = 'assets/gor.png'; 
@@ -144,7 +147,7 @@ window.openBusDestinationModal = function() {
             locId: 4,
             icon: '⛰️',
             name: 'Lokasi : Gunung',
-            desc: 'Jelajahi kawasan pegunungan yang sejuk & rindang',
+            desc: 'Jelajahi kawasan pegunungan pinus yang sejuk & rindang',
             btnClass: 'from-emerald-500/20 to-green-900/40 border-emerald-400/60 hover:border-emerald-400 text-emerald-300'
         }
     ];
@@ -207,7 +210,6 @@ window.selectBusDestination = function(targetLoc) {
     } else if (typeof changeWorldLocation === 'function') {
         changeWorldLocation(targetLoc);
     } else {
-        // Fallback mandiri jika fungsi pindah lokasi dipanggil langsung
         if (typeof currentWorldLocation !== 'undefined') {
             currentWorldLocation = targetLoc;
         }
@@ -241,7 +243,7 @@ function generateTrees() {
                 insideBuilding = currentBuildings.some(b => tx > b.x - 40 && tx < b.x + b.width + 40 && ty > b.y - 40 && ty < b.y + b.height + 40);
                 guard++;
             } while ((dist < 200 || insideBuilding) && guard < 100);
-            trees.push({ x: tx, y: ty, size: 35 + Math.random() * 20, trunkHeight: 25 + Math.random() * 10, isKelapa: false });
+            trees.push({ x: tx, y: ty, size: 35 + Math.random() * 20, trunkHeight: 25 + Math.random() * 10, isKelapa: false, isPinus: false });
         }
     } else if (typeof currentWorldLocation !== 'undefined' && currentWorldLocation === 2) {
         if (typeof generatePantaiTrees === 'function') {
@@ -378,6 +380,10 @@ function drawTree(tree, cameraX, cameraY, zoomScale) {
     ctx.ellipse(tx, ty + 2, tree.size * 0.85, tree.size * 0.35, 0, 0, Math.PI * 2); 
     ctx.fill();
 
+    if (tree.isPinus && assetsLoaded.pinus) {
+        ctx.drawImage(ASSETS.pinus, tx - (tree.size * 2.2) / 2, ty - (tree.size * 2.8) + 10, tree.size * 2.2, tree.size * 2.8);
+        ctx.restore(); return;
+    }
     if (tree.isKelapa && assetsLoaded.kelapa) {
         ctx.drawImage(ASSETS.kelapa, tx - (tree.size * 2.2) / 2, ty - (tree.size * 2.8) + 10, tree.size * 2.2, tree.size * 2.8);
         ctx.restore(); return;

@@ -1,6 +1,5 @@
 // ==========================================
 // KONFIGURASI, VISUAL & INTERAKSI KHUSUS LOKASI 4 (GUNUNG)
-// Saat ini: Bisa dikunjungi & pepohonan menggunakan pohon dari Sekolah
 // ==========================================
 
 const GUNUNG_CONFIG = {
@@ -10,13 +9,13 @@ const GUNUNG_CONFIG = {
     spawnPoint: { x: 240, y: 240 },
     buildings: [
         { 
-            id: 'bis_gunung_kembali', 
+            id: 'bis', 
             name: 'Bis Sekolah (Pilih Tujuan)', 
             icon: '🚌', 
             x: 80, 
             y: 160, 
-            width: 140, 
-            height: 90, 
+            width: 160, 
+            height: 100, 
             customBusMenu: true,
             dialogTitle: 'Halte Bis Gunung', 
             actionLabel: 'Naik Bis' 
@@ -28,27 +27,40 @@ if (typeof MAP_CONFIGS !== 'undefined') {
     MAP_CONFIGS[4] = GUNUNG_CONFIG;
 }
 
+function enforceGunungBuildings() {
+    if (typeof MAP_CONFIGS !== 'undefined') {
+        MAP_CONFIGS[4] = GUNUNG_CONFIG;
+    }
+    if (typeof currentWorldLocation !== 'undefined' && currentWorldLocation === 4) {
+        if (typeof currentBuildings !== 'undefined') {
+            currentBuildings = GUNUNG_CONFIG.buildings;
+        }
+    }
+}
+
 // ==========================================
-// 1. SPAWN, PEPONOHAN (DARI SEKOLAH) & BACKGROUND GUNUNG
+// 1. SPAWN, POHON PINUS & BACKGROUND GUNUNG
 // ==========================================
 function initGunungSpawn(playerObj) {
+    enforceGunungBuildings();
     if (!playerObj) return;
     playerObj.x = GUNUNG_CONFIG.spawnPoint.x;
     playerObj.y = GUNUNG_CONFIG.spawnPoint.y;
 }
 
 function generateGunungTrees(treesArray) {
+    enforceGunungBuildings();
     if (!Array.isArray(treesArray)) return;
     const mapW = (typeof MAP_WIDTH !== 'undefined') ? MAP_WIDTH : 2000;
     const mapH = (typeof MAP_HEIGHT !== 'undefined') ? MAP_HEIGHT : 1200;
-    const numMountainTrees = 18;
+    const numPinusTrees = 20;
 
-    for (let i = 0; i < numMountainTrees; i++) {
+    for (let i = 0; i < numPinusTrees; i++) {
         let tx, ty, nearSpawn, insideBuilding;
         let guard = 0;
         do {
-            tx = 180 + Math.random() * (mapW - 360);
-            ty = 180 + Math.random() * (mapH - 360);
+            tx = 160 + Math.random() * (mapW - 320);
+            ty = 160 + Math.random() * (mapH - 320);
             nearSpawn = Math.hypot(tx - GUNUNG_CONFIG.spawnPoint.x, ty - GUNUNG_CONFIG.spawnPoint.y) < 180;
             insideBuilding = GUNUNG_CONFIG.buildings.some(b =>
                 tx > b.x - 50 && tx < b.x + b.width + 50 &&
@@ -57,25 +69,25 @@ function generateGunungTrees(treesArray) {
             guard++;
         } while ((nearSpawn || insideBuilding) && guard < 100);
 
-        // isKelapa: false -> otomatis memakai ASSETS.tree (pohon sekolah)
         treesArray.push({
             x: tx,
             y: ty,
-            size: 38 + Math.random() * 22,
-            trunkHeight: 26 + Math.random() * 12,
-            isKelapa: false
+            size: 40 + Math.random() * 22,
+            trunkHeight: 28 + Math.random() * 12,
+            isKelapa: false,
+            isPinus: true
         });
     }
 }
 
 function drawGunungBackground(ctx, canvas, cameraX, cameraY, zoomScale) {
+    enforceGunungBuildings();
     const mapW = (typeof MAP_WIDTH !== 'undefined') ? MAP_WIDTH : 2000;
     const mapH = (typeof MAP_HEIGHT !== 'undefined') ? MAP_HEIGHT : 1200;
 
     if (typeof assetsLoaded !== 'undefined' && assetsLoaded.gunung_bg && ASSETS.gunung_bg) {
         ctx.drawImage(ASSETS.gunung_bg, -cameraX, -cameraY, mapW, mapH);
     } else if (typeof assetsLoaded !== 'undefined' && assetsLoaded.rumput_bg && ASSETS.rumput_bg) {
-        // Memakai tekstur rumput sekolah jika gunung_bg.png belum ada
         ctx.drawImage(ASSETS.rumput_bg, -cameraX, -cameraY, mapW, mapH);
     } else {
         const tileSize = 100;
@@ -107,3 +119,5 @@ function handleGunungInteraction(building) {
     }
     return false;
 }
+
+enforceGunungBuildings();
