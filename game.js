@@ -18,7 +18,7 @@ const firebaseConfig = {
   authDomain: "sd-ku-fa156.firebaseapp.com",
   databaseURL: "https://sd-ku-fa156-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "sd-ku-fa156",
-  storageBucket: "sd-ku-fa156.firebasestorage.app",
+  storageBucket: "sd-ku-fa156.firebasedatabase.app",
   messagingSenderId: "504435998356",
   appId: "1:504435998356:web:ea0bd8ce43a4dba0913e81"
 };
@@ -780,6 +780,16 @@ window.handleLogin = function(e) {
 
 function switchWorldLocation(targetLocId) {
     currentWorldLocation = targetLocId;
+
+    if (typeof MAP_CONFIGS !== 'undefined') {
+        if (!MAP_CONFIGS[2] && typeof PANTAI_CONFIG !== 'undefined') {
+            MAP_CONFIGS[2] = PANTAI_CONFIG;
+        }
+        if (!MAP_CONFIGS[4] && typeof GUNUNG_CONFIG !== 'undefined') {
+            MAP_CONFIGS[4] = GUNUNG_CONFIG;
+        }
+    }
+
     if (typeof MAP_CONFIGS !== 'undefined' && MAP_CONFIGS[targetLocId]) {
         currentBuildings = MAP_CONFIGS[targetLocId].buildings;
         const locationIndicatorBadge = document.getElementById('locationIndicatorBadge');
@@ -800,7 +810,6 @@ function switchWorldLocation(targetLocId) {
     } else if (targetLocId === 4) {
         player.x = 240; player.y = 240;
     } else if (typeof initSekolahSpawn === 'function') {
-        // Lokasi 1 (Sekolah): muncul tepat di samping Bis Sekolah
         initSekolahSpawn(player);
     } else {
         player.x = 740; player.y = 880;
@@ -1061,9 +1070,25 @@ window.triggerInteraction = async function() {
                 const cols = lines[i].split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(c => c.replace(/^"|"$/g, '').trim());
                 if (cols[0] && cols[1]) {
                     hasItems = true;
-                    let htmlFile = cols[1];
-                    if (!htmlFile.toLowerCase().endsWith('.html') && !htmlFile.startsWith('http')) htmlFile += '.html';
-                    htmlList += `<button type="button" onclick="navigateToLocalHtml('${htmlFile.replace(/'/g, "\\'")}')" class="flex items-center justify-between p-3 bg-slate-800 hover:bg-slate-700 border border-orange-500/40 hover:border-yellow-400 rounded-xl text-yellow-400 font-bold text-xs transition cursor-pointer w-full text-left active:scale-95"><span>🏀 ${cols[0]}</span><span class="px-2.5 py-1 bg-orange-500/20 text-orange-300 rounded-lg text-[10px] flex items-center gap-1">Buka <i class="fas fa-play text-[9px]"></i></span></button>`;
+                    let targetLink = cols[1].trim();
+                    const isExternalUrl = /^https?:\/\//i.test(targetLink);
+
+                    if (isExternalUrl) {
+                        htmlList += `
+                            <a href="${targetLink}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between p-3 bg-slate-800 hover:bg-slate-700 border border-sky-500/40 hover:border-sky-400 rounded-xl text-sky-300 font-bold text-xs transition cursor-pointer w-full text-left active:scale-95">
+                                <span>🌐 ${cols[0]}</span>
+                                <span class="px-2.5 py-1 bg-sky-500/20 text-sky-300 rounded-lg text-[10px] flex items-center gap-1 shrink-0">Buka Link <i class="fas fa-external-link-alt text-[9px]"></i></span>
+                            </a>
+                        `;
+                    } else {
+                        if (!targetLink.toLowerCase().endsWith('.html')) targetLink += '.html';
+                        htmlList += `
+                            <button type="button" onclick="navigateToLocalHtml('${targetLink.replace(/'/g, "\\'")}')" class="flex items-center justify-between p-3 bg-slate-800 hover:bg-slate-700 border border-orange-500/40 hover:border-yellow-400 rounded-xl text-yellow-400 font-bold text-xs transition cursor-pointer w-full text-left active:scale-95">
+                                <span>🏀 ${cols[0]}</span>
+                                <span class="px-2.5 py-1 bg-orange-500/20 text-orange-300 rounded-lg text-[10px] flex items-center gap-1 shrink-0">Mainkan <i class="fas fa-play text-[9px]"></i></span>
+                            </button>
+                        `;
+                    }
                 }
             }
             htmlList += `</div>`;
