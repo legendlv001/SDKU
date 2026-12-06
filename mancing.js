@@ -1,8 +1,10 @@
 // ==========================================
 // MINI-GAME MEMANCING INTERAKTIF BAWAH LAUT (mancing.js)
-// - Kail hanya menangkap ikan saat tombol TARIK ditekan
-// - Maksimal 1 ikan per tarikan, diam saat menyentuh dasar
-// - Peluang tangkap tergantung Level Pancing vs Ukuran Ikan (Tanpa Tap-Tap)
+// - Analog joystick 360° (kiri-kanan & naik-turun) bebas mencari posisi ikan di dalam air
+// - Rintangan Ubur-ubur Listrik (🪼): menyengat kail (-1 nyawa & menarik kail naik) agar tidak berlama-lama
+// - Kail hanya menangkap 1 ikan saat tombol TARIK ditekan
+// - Ikan murah/lv rendah mudah didapat; ikan mahal memicu pertarungan "IKAN MELAWAN"
+// - Fitur Screenshot Kartu Tangkapan (Simpan ke Galeri & Bagikan ke WhatsApp)
 // ==========================================
 
 const HOOK_MAX_SLOTS = 1;
@@ -12,18 +14,29 @@ let ugFishLastTime = 0;
 
 const ugFishState = {
     active: false,
-    phase: 'ready', // 'ready' | 'dropping' | 'bottom' | 'reeling' | 'summary'
+    phase: 'ready', // 'ready' | 'dropping' | 'bottom' | 'reeling' | 'fighting' | 'summary'
     depthMeters: 0,
     maxDepthMeters: 25,
     hookXRatio: 0.5, // 0.08 - 0.92
-    joyInputX: 0,    // -1 to 1
+    joyInputX: 0,    // -1 to 1 (kiri - kanan)
+    joyInputY: 0,    // -1 to 1 (atas - bawah)
     hookedList: [],  // Maksimal 1 ikan per tarikan
+    lastCaughtSpecies: null, // Menyimpan data ikan terakhir untuk kartu screenshot
+    lastCatchDepth: 0,
+    hasTriedHookThisCast: false,
     fishes: [],      // Gerombolan ikan berenang di laut
+    jellyfishes: [], // Rintangan ubur-ubur listrik
     corals: [],      // Dekorasi terumbu karang
     bubbles: [],     // Gelembung udara bawah air
     bannerText: '',
     bannerTimer: 0,
-    wavePhase: 0
+    wavePhase: 0,
+    shockTimer: 0,   // Efek kilat sengatan listrik
+    // State pertarungan "IKAN MELAWAN"
+    fightFish: null,
+    fightProgress: 40,
+    fightDrainRate: 15,
+    fightTapGain: 15
 };
 
 function stopUnderwaterFishingLoop() {
@@ -34,31 +47,64 @@ function stopUnderwaterFishingLoop() {
     }
 }
 
-// Hitung peluang berhasil menangkap ikan (0.10 - 0.96) berdasarkan Level Pancing vs Level Ikan
-function calculateCatchSuccessChance(rodLevel, fishSpecies) {
+// Menentukan apakah ikan termasuk tangkapan murah/lv rendah (langsung dapat)
+function isEasyLowLevelCatch(fishSpecies) {
     const reqLv = Number(fishSpecies.minRodLv) || 0;
-    const diff = rodLevel - reqLv;
+    const price = Number(fishSpecies.price) || 0;
+    return reqLv === 0 && price <= 5;
+}
 
-    if (diff >= 3) return 0.96; // Pancing jauh lebih tinggi -> hampir pasti dapat
-    if (diff === 2) return 0.90;
-    if (diff === 1) return 0.84;
-    if (diff === 0) return 0.75; // Level pancing pas dengan syarat ikan
-    if (diff === -1) return 0.42; // Ikan 1 tingkat lebih besar dari pancing
-    if (diff === -2) return 0.25; // Ikan 2 tingkat lebih besar
-    if (diff === -3) return 0.16;
-    return 0.10; // Ikan raksasa/legendaris dipancing dengan pancing level kecil -> peluang sangat kecil
+// Menghitung tingkat kesulitan "IKAN MELAWAN" berdasarkan Level Pancing vs Harga/Level Ikan
+function calculateFightDifficulty(rodLevel, fishSpecies) {
+    const reqLv = Number(fishSpecies.minRodLv) || 1;
+    const price = Number(fishSpecies.price) || 10;
+    const lvDiff = rodLevel - reqLv;
+    const priceDifficulty = Math.min(28, Math.floor(price / 8));
+
+    if (lvDiff >= 2) {
+        return {
+            startProgress: 55,
+            drainRate: 10 + Math.floor(priceDifficulty * 0.25),
+            tapGain: 22
+        };
+    } else if (lvDiff >= 0) {
+        return {
+            startProgress: 42,
+            drainRate: 16 + Math.floor(priceDifficulty * 0.45),
+            tapGain: 16
+        };
+    } else if (lvDiff === -1) {
+        return {
+            startProgress: 30,
+            drainRate: 25 + Math.floor(priceDifficulty * 0.65),
+            tapGain: 12
+        };
+    } else if (lvDiff === -2) {
+        return {
+            startProgress: 22,
+            drainRate: 34 + Math.floor(priceDifficulty * 0.8),
+            tapGain: 9
+        };
+    } else {
+        const penalty = Math.min(25, Math.abs(lvDiff) * 5);
+        return {
+            startProgress: 15,
+            drainRate: 42 + priceDifficulty + penalty,
+            tapGain: 7
+        };
+    }
 }
 
 function spawnUnderwaterEcosystem(rodLevel, maxDepth) {
     ugFishState.fishes = [];
+    ugFishState.jellyfishes = [];
     ugFishState.corals = [];
     ugFishState.bubbles = [];
 
     const catalog = (typeof PANTAI_FISH_CATALOG !== 'undefined') ? PANTAI_FISH_CATALOG : [];
     if (catalog.length === 0) return;
 
-    // Semua ikan bisa muncul sesuai kedalaman (ikan besar bisa ditemui, tapi peluang dapatnya kecil jika lv pancing kecil)
-    const totalFishes = 48;
+    const totalFishes = 46;
 
     for (let i = 0; i < totalFishes; i++) {
         const depthM = 3 + Math.random() * Math.max(8, maxDepth - 4);
@@ -74,8 +120,23 @@ function spawnUnderwaterEcosystem(rodLevel, maxDepth) {
             depthM: depthM,
             speedX: (0.06 + Math.random() * 0.13) * dir,
             dir: dir,
-            wobblePhase: Math.random() * Math.PI * 2,
-            cooldown: 0
+            wobblePhase: Math.random() * Math.PI * 2
+        });
+    }
+
+    // Spawn Ubur-ubur Listrik (🪼) sebagai rintangan agar pemain tidak berlama-lama
+    const jellyCount = Math.max(6, Math.floor(maxDepth / 4.2));
+    for (let j = 0; j < jellyCount; j++) {
+        const jDepth = 4.5 + ((j + 0.5) / jellyCount) * Math.max(6, maxDepth - 6);
+        const dir = Math.random() < 0.5 ? 1 : -1;
+        ugFishState.jellyfishes.push({
+            uid: `jelly_${j}_${Math.random()}`,
+            xRatio: 0.10 + Math.random() * 0.80,
+            baseDepthM: jDepth,
+            depthM: jDepth,
+            speedX: (0.045 + Math.random() * 0.085) * dir,
+            pulsePhase: Math.random() * Math.PI * 2,
+            radius: 17
         });
     }
 
@@ -143,8 +204,13 @@ window.openFishingModal = async function() {
     ugFishState.maxDepthMeters = maxDepth;
     ugFishState.hookXRatio = 0.5;
     ugFishState.joyInputX = 0;
+    ugFishState.joyInputY = 0;
     ugFishState.hookedList = [];
-    ugFishState.bannerText = 'Tekan tombol Mancing untuk menurunkan kail ke laut!';
+    ugFishState.lastCaughtSpecies = null;
+    ugFishState.hasTriedHookThisCast = false;
+    ugFishState.fightFish = null;
+    ugFishState.shockTimer = 0;
+    ugFishState.bannerText = 'Tekan tombol Mancing untuk menurunkan kail (hati-hati 🪼 ubur-ubur)!';
     ugFishState.bannerTimer = 999;
 
     spawnUnderwaterEcosystem(profile.rodLevel, maxDepth);
@@ -193,9 +259,13 @@ window.openFishingModal = async function() {
                     </button>
                 </div>
 
-                <!-- JOYSTICK KIRI BAWAH (UNTUK MENGGERAKKAN KAIL KIRI-KANAN) -->
+                <!-- JOYSTICK 360° KIRI BAWAH (UNTUK MENGGERAKKAN KAIL ATAS-BAWAH & KIRI-KANAN) -->
                 <div id="ugFishJoystick" class="absolute bottom-5 left-5 z-20 w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-white/15 border-2 border-white/50 backdrop-blur-xs flex items-center justify-center touch-none cursor-pointer">
-                    <div id="ugFishJoyKnob" class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-amber-100/90 border-2 border-amber-700 shadow-lg pointer-events-none transition-transform duration-75"></div>
+                    <span class="absolute top-1.5 text-[9px] text-white/75 font-bold pointer-events-none">▲</span>
+                    <span class="absolute bottom-1.5 text-[9px] text-white/75 font-bold pointer-events-none">▼</span>
+                    <span class="absolute left-2 text-[9px] text-white/75 font-bold pointer-events-none">◀</span>
+                    <span class="absolute right-2 text-[9px] text-white/75 font-bold pointer-events-none">▶</span>
+                    <div id="ugFishJoyKnob" class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-amber-100/90 border-2 border-amber-700 shadow-lg pointer-events-none"></div>
                 </div>
 
                 <!-- TOMBOL AKSI KANAN BAWAH (MANCING / TARIK) -->
@@ -204,7 +274,36 @@ window.openFishingModal = async function() {
                     <span id="ugFishActionLabel" class="text-[11px] sm:text-xs font-extrabold mt-1">Mancing</span>
                 </button>
 
-                <!-- OVERLAY HASIL TANGKAPAN (STRIKE! DAPAT 1 IKAN) -->
+                <!-- OVERLAY PERTARUNGAN: IKAN MELAWAN! -->
+                <div id="ugFightOverlay" class="hidden absolute inset-0 z-30 bg-slate-950/65 flex flex-col items-center justify-between py-12 px-4 cursor-pointer select-none" onclick="handleFightTap()">
+                    <div class="text-center pointer-events-none mt-4">
+                        <div class="text-2xl sm:text-3xl font-extrabold text-amber-300 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] tracking-wide">
+                            IKAN MELAWAN!
+                        </div>
+                        <div id="ugFightFishName" class="text-sm sm:text-base font-bold text-white mt-1 drop-shadow">
+                            Ikan Besar
+                        </div>
+                        <div id="ugFightHintText" class="text-xs font-bold text-amber-200 mt-1 drop-shadow">
+                            Ketuk layar cepat untuk menariknya!
+                        </div>
+                    </div>
+
+                    <div id="ugFightFishIcon" class="text-6xl sm:text-7xl animate-bounce pointer-events-none">
+                        🐟
+                    </div>
+
+                    <div class="w-full max-w-sm bg-amber-100 border-4 border-amber-800 rounded-2xl p-3.5 shadow-2xl text-center pointer-events-none mb-4">
+                        <div class="text-base sm:text-lg font-extrabold text-amber-950 tracking-wider mb-1.5">
+                            TARIK TERUS!
+                        </div>
+                        <div class="w-full h-6 bg-amber-950/30 rounded-xl overflow-hidden border-2 border-amber-800 relative">
+                            <div id="ugFightProgressBar" class="h-full bg-gradient-to-r from-orange-500 to-amber-400 transition-all duration-75" style="width: 40%"></div>
+                            <span id="ugFightPercentText" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-white drop-shadow">40%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- OVERLAY HASIL TANGKAPAN -->
                 <div id="ugSummaryOverlay" class="hidden absolute inset-0 z-30 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
                     <div class="w-full max-w-sm bg-amber-50 border-4 border-amber-800 rounded-3xl p-4 sm:p-5 shadow-2xl text-slate-900">
                         <h3 id="ugSummaryTitle" class="text-base sm:text-lg font-extrabold text-center text-amber-950 mb-3">
@@ -212,12 +311,39 @@ window.openFishingModal = async function() {
                         </h3>
                         <div id="ugSummaryList" class="space-y-2 max-h-52 overflow-y-auto pr-1 mb-3"></div>
                         <div id="ugSummaryBagNote" class="text-center text-xs font-bold text-amber-900 mb-3"></div>
+                        
+                        <!-- TOMBOL SCREENSHOT HASIL TANGKAPAN -->
+                        <button type="button" id="ugBtnOpenShareCard" onclick="openCatchScreenshotModal()" class="hidden w-full py-2.5 mb-2 bg-sky-500 hover:bg-sky-400 active:scale-95 text-slate-950 font-extrabold rounded-xl text-xs border-2 border-sky-700 shadow cursor-pointer">
+                            📸 Screenshot Hasil (Simpan / Bagikan WA)
+                        </button>
+
                         <div class="grid grid-cols-2 gap-2">
                             <button type="button" onclick="openFishShopModal()" class="py-2.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-extrabold rounded-xl text-xs border-2 border-amber-700 cursor-pointer">
                                 🏪 Jual di Pasar
                             </button>
                             <button type="button" onclick="closeFishingSummaryOverlay()" class="py-2.5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold rounded-xl text-xs border-2 border-emerald-800 cursor-pointer">
                                 Selesai
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- OVERLAY PRATINJAU SCREENSHOT KARTU TANGKAPAN (SIMPAN GALERI / SHARE WA) -->
+                <div id="ugShareCardModal" class="hidden absolute inset-0 z-40 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div class="w-full max-w-sm bg-slate-900 border-2 border-sky-400 rounded-3xl p-4 shadow-2xl text-center">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs font-extrabold text-sky-300">📸 Kartu Hasil Tangkapan</span>
+                            <button type="button" onclick="closeCatchScreenshotModal()" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer">✕</button>
+                        </div>
+                        <div class="rounded-2xl overflow-hidden border-2 border-amber-500/70 shadow-lg bg-slate-950 mb-3">
+                            <img id="ugShareCardPreviewImg" src="" alt="Hasil Tangkapan" class="w-full h-auto block" />
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button type="button" onclick="downloadCatchScreenshot()" class="py-2.5 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-extrabold rounded-xl text-xs shadow cursor-pointer">
+                                💾 Simpan ke Galeri
+                            </button>
+                            <button type="button" onclick="shareCatchScreenshotToWA()" class="py-2.5 bg-green-500 hover:bg-green-400 active:scale-95 text-slate-950 font-extrabold rounded-xl text-xs shadow cursor-pointer">
+                                📲 Bagikan ke WA
                             </button>
                         </div>
                     </div>
@@ -250,6 +376,7 @@ function setupUnderwaterControls() {
 
     let dragging = false;
     let centerX = 0;
+    let centerY = 0;
     const maxDist = 34;
 
     const onStart = (e) => {
@@ -257,24 +384,32 @@ function setupUnderwaterControls() {
         dragging = true;
         const rect = joy.getBoundingClientRect();
         centerX = rect.left + rect.width / 2;
+        centerY = rect.top + rect.height / 2;
         onMove(e);
     };
 
     const onMove = (e) => {
         if (!dragging) return;
         const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
         let dx = clientX - centerX;
-        if (dx > maxDist) dx = maxDist;
-        if (dx < -maxDist) dx = -maxDist;
-        knob.style.transform = `translateX(${dx}px)`;
+        let dy = clientY - centerY;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxDist) {
+            dx = (dx / dist) * maxDist;
+            dy = (dy / dist) * maxDist;
+        }
+        knob.style.transform = `translate(${dx}px, ${dy}px)`;
         ugFishState.joyInputX = dx / maxDist;
+        ugFishState.joyInputY = dy / maxDist;
     };
 
     const onEnd = () => {
         if (!dragging) return;
         dragging = false;
-        knob.style.transform = `translateX(0px)`;
+        knob.style.transform = `translate(0px, 0px)`;
         ugFishState.joyInputX = 0;
+        ugFishState.joyInputY = 0;
     };
 
     joy.addEventListener('touchstart', onStart, { passive: false });
@@ -286,7 +421,7 @@ function setupUnderwaterControls() {
 
     if (canvas) {
         const moveHookDirect = (clientX) => {
-            if (ugFishState.phase === 'ready' || ugFishState.phase === 'summary') return;
+            if (ugFishState.phase === 'ready' || ugFishState.phase === 'summary' || ugFishState.phase === 'fighting') return;
             const rect = canvas.getBoundingClientRect();
             const ratio = (clientX - rect.left) / rect.width;
             ugFishState.hookXRatio = Math.max(0.08, Math.min(0.92, ratio));
@@ -356,7 +491,7 @@ function updateUnderwaterHud() {
             actionBtn.className = 'absolute bottom-5 right-5 z-20 w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-emerald-400 hover:bg-emerald-300 active:scale-90 border-4 border-emerald-800 shadow-2xl flex flex-col items-center justify-center text-slate-950 cursor-pointer animate-pulse';
             actionIcon.textContent = '⬆️';
             actionLabel.textContent = 'Tarik';
-        } else if (ugFishState.phase === 'reeling') {
+        } else if (ugFishState.phase === 'reeling' || ugFishState.phase === 'fighting') {
             actionBtn.className = 'absolute bottom-5 right-5 z-20 w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-amber-400 hover:bg-amber-300 active:scale-90 border-4 border-amber-800 shadow-2xl flex flex-col items-center justify-center text-slate-950 cursor-pointer';
             actionIcon.textContent = '⏫';
             actionLabel.textContent = 'Menarik';
@@ -382,8 +517,12 @@ window.handleUnderwaterActionBtn = function() {
         ugFishState.phase = 'dropping';
         ugFishState.depthMeters = 0.2;
         ugFishState.hookedList = [];
+        ugFishState.lastCaughtSpecies = null;
+        ugFishState.hasTriedHookThisCast = false;
+        ugFishState.fightFish = null;
+        ugFishState.shockTimer = 0;
         spawnUnderwaterEcosystem(profile.rodLevel, ugFishState.maxDepthMeters);
-        showFishingBanner('Kail turun ke dalam laut... Tekan TARIK kapan saja untuk mulai menangkap!', 3.2);
+        showFishingBanner('Kail turun... Hindari 🪼 ubur-ubur & tekan TARIK saat dekat ikan!', 3.6);
         updateUnderwaterHud();
 
     } else if (ugFishState.phase === 'dropping' || ugFishState.phase === 'bottom') {
@@ -392,10 +531,103 @@ window.handleUnderwaterActionBtn = function() {
         updateUnderwaterHud();
 
     } else if (ugFishState.phase === 'reeling') {
-        // Mempercepat tarikan kail ke atas
         ugFishState.depthMeters = Math.max(0, ugFishState.depthMeters - 1.8);
     }
 };
+
+// ==========================================
+// SENGATAN UBUR-UBUR LISTRIK (🪼)
+// ==========================================
+function triggerJellyfishShock(jellyIndex) {
+    ugFishState.jellyfishes.splice(jellyIndex, 1);
+    ugFishState.shockTimer = 0.55;
+    ugFishState.hookedList = [];
+    ugFishState.hasTriedHookThisCast = true;
+    ugFishState.phase = 'reeling';
+
+    const profile = getFishingProfile();
+    profile.lives = Math.max(0, profile.lives - 1);
+    saveFishingProfile(profile, true);
+
+    showFishingBanner('⚡ TERSENGAT UBUR-UBUR! (-1 Nyawa) Kail ditarik naik!', 2.6);
+    updateUnderwaterHud();
+}
+
+// ==========================================
+// SISTEM IKAN MELAWAN (UNTUK IKAN MAHAL / LEVEL TINGGI)
+// ==========================================
+function startFishFightMiniGame(fishObj, rodLevel) {
+    ugFishState.phase = 'fighting';
+    ugFishState.fightFish = fishObj;
+
+    const diff = calculateFightDifficulty(rodLevel, fishObj.species);
+    ugFishState.fightProgress = diff.startProgress;
+    ugFishState.fightDrainRate = diff.drainRate;
+    ugFishState.fightTapGain = diff.tapGain;
+
+    const overlay = document.getElementById('ugFightOverlay');
+    const nameEl = document.getElementById('ugFightFishName');
+    const hintEl = document.getElementById('ugFightHintText');
+    const iconEl = document.getElementById('ugFightFishIcon');
+
+    const reqLv = Number(fishObj.species.minRodLv) || 1;
+    if (nameEl) {
+        nameEl.textContent = `${fishObj.species.name} (${fishObj.species.price} 🪙 • Butuh Pancing Lv.${reqLv})`;
+    }
+    if (hintEl) {
+        hintEl.textContent = rodLevel < reqLv
+            ? `⚠️ Pancingmu Lv.${rodLevel} (di bawah Lv.${reqLv}), ikan melawan sangat kuat!`
+            : `✅ Pancingmu Lv.${rodLevel} cukup kuat! Ketuk cepat untuk menarik!`;
+    }
+    if (iconEl) iconEl.textContent = fishObj.species.icon;
+    if (overlay) overlay.classList.remove('hidden');
+    updateFightProgressUi();
+}
+
+function updateFightProgressUi() {
+    const bar = document.getElementById('ugFightProgressBar');
+    const txt = document.getElementById('ugFightPercentText');
+    const pct = Math.max(0, Math.min(100, Math.round(ugFishState.fightProgress)));
+    if (bar) bar.style.width = `${pct}%`;
+    if (txt) txt.textContent = `${pct}%`;
+}
+
+window.handleFightTap = function() {
+    if (ugFishState.phase !== 'fighting' || !ugFishState.fightFish) return;
+    ugFishState.fightProgress += ugFishState.fightTapGain;
+    if (ugFishState.fightProgress >= 100) {
+        ugFishState.fightProgress = 100;
+        updateFightProgressUi();
+        finishFishFight(true);
+    } else {
+        updateFightProgressUi();
+    }
+};
+
+function finishFishFight(isWon) {
+    const overlay = document.getElementById('ugFightOverlay');
+    if (overlay) overlay.classList.add('hidden');
+
+    const fought = ugFishState.fightFish;
+    ugFishState.fightFish = null;
+    ugFishState.phase = 'reeling';
+    ugFishState.hasTriedHookThisCast = true;
+
+    if (isWon && fought) {
+        ugFishState.hookedList.push(fought.species);
+        ugFishState.lastCaughtSpecies = fought.species;
+        ugFishState.lastCatchDepth = ugFishState.depthMeters;
+        ugFishState.fishes = ugFishState.fishes.filter(f => f.uid !== fought.uid);
+        showFishingBanner(`🎉 ${fought.species.name} berhasil ditaklukkan! Menarik ke perahu...`, 2.2);
+    } else if (fought) {
+        const profile = getFishingProfile();
+        profile.lives = Math.max(0, profile.lives - 1);
+        saveFishingProfile(profile, true);
+        showFishingBanner(`💨 ${fought.species.name} terlalu kuat & lepas! (-1 Nyawa)`, 2.5);
+    }
+
+    updateUnderwaterHud();
+}
 
 function completeFishingHaul() {
     ugFishState.phase = 'summary';
@@ -413,6 +645,7 @@ function completeFishingHaul() {
             profile.bag[spec.id] = (Number(profile.bag[spec.id]) || 0) + 1;
             currentBagTotal++;
             totalSavedCount++;
+            ugFishState.lastCaughtSpecies = spec;
             if (!caughtSummaryMap[spec.id]) {
                 caughtSummaryMap[spec.id] = { spec, count: 0 };
             }
@@ -430,6 +663,7 @@ function completeFishingHaul() {
     const summaryTitle = document.getElementById('ugSummaryTitle');
     const summaryList = document.getElementById('ugSummaryList');
     const summaryBagNote = document.getElementById('ugSummaryBagNote');
+    const shareBtn = document.getElementById('ugBtnOpenShareCard');
 
     if (summaryTitle) {
         summaryTitle.textContent = totalSavedCount > 0
@@ -437,10 +671,18 @@ function completeFishingHaul() {
             : 'Kail Kembali Kosong';
     }
 
+    if (shareBtn) {
+        if (totalSavedCount > 0 && ugFishState.lastCaughtSpecies) {
+            shareBtn.classList.remove('hidden');
+        } else {
+            shareBtn.classList.add('hidden');
+        }
+    }
+
     if (summaryList) {
         const entries = Object.values(caughtSummaryMap);
         if (entries.length === 0) {
-            summaryList.innerHTML = `<div class="p-3 rounded-xl bg-amber-100 border border-amber-700/40 text-center text-xs text-amber-900">Belum ada ikan yang berhasil ditarik. Tekan <strong>Tarik</strong> lalu arahkan kail ke ikan!</div>`;
+            summaryList.innerHTML = `<div class="p-3 rounded-xl bg-amber-100 border border-amber-700/40 text-center text-xs text-amber-900">Tidak ada tangkapan yang berhasil dibawa ke perahu kali ini.</div>`;
         } else {
             summaryList.innerHTML = entries.map(entry => `
                 <div class="flex items-center justify-between p-2.5 rounded-xl bg-amber-100 border border-amber-700/40">
@@ -469,7 +711,159 @@ window.closeFishingSummaryOverlay = function() {
     if (summaryOverlay) summaryOverlay.classList.add('hidden');
     ugFishState.phase = 'ready';
     ugFishState.hookedList = [];
+    ugFishState.hasTriedHookThisCast = false;
     updateUnderwaterHud();
+};
+
+// ==========================================
+// GENERATOR SCREENSHOT KARTU HASIL TANGKAPAN (GALERI & WHATSAPP)
+// ==========================================
+let latestCatchCardDataUrl = '';
+
+function generateCatchCardImage() {
+    const spec = ugFishState.lastCaughtSpecies;
+    if (!spec) return '';
+
+    const profile = getFishingProfile();
+    const playerName = (typeof playerCustomName !== 'undefined' && playerCustomName) ? playerCustomName : 'Nelayan Pantai';
+    const depthVal = (ugFishState.lastCatchDepth || spec.minDepth || 5).toFixed(1).replace('.', ',');
+    const dateStr = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+
+    const c = document.createElement('canvas');
+    c.width = 720;
+    c.height = 900;
+    const ctx = c.getContext('2d');
+
+    // Latar belakang gradasi laut dalam
+    const bg = ctx.createLinearGradient(0, 0, 0, c.height);
+    bg.addColorStop(0, '#0284c7');
+    bg.addColorStop(0.55, '#0c4a6e');
+    bg.addColorStop(1, '#082f49');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    // Bingkai emas kartu
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.roundRect(24, 24, c.width - 48, c.height - 48, 36);
+    ctx.stroke();
+
+    // Header Judul
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = 'bold 34px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🎣 REKOR TANGKAPAN PANTAI', c.width / 2, 95);
+
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText(`Pemancing: ${playerName}  •  ${dateStr}`, c.width / 2, 135);
+
+    // Lingkaran cahaya di belakang ikon ikan
+    const cx = c.width / 2;
+    const cy = 370;
+    const glow = ctx.createRadialGradient(cx, cy, 20, cx, cy, 185);
+    glow.addColorStop(0, 'rgba(253, 224, 71, 0.55)');
+    glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 185, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ikon Ikan Besar
+    ctx.font = '185px sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(spec.icon, cx, cy);
+
+    // Nama Ikan & Badge Rarity
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 44px sans-serif';
+    ctx.fillText(spec.name, cx, 575);
+
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.roundRect(cx - 130, 598, 260, 44, 22);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText(`★ ${spec.rarity.toUpperCase()} ★`, cx, 628);
+
+    // Kotak Statistik Bawah
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.beginPath();
+    ctx.roundRect(64, 675, c.width - 128, 155, 24);
+    ctx.fill();
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText(`💰 Nilai Jual: ${spec.price} Koin Nelayan`, cx, 725);
+    ctx.fillText(`🌊 Kedalaman: ${depthVal} meter  •  🎣 Pancing Lv.${profile.rodLevel}`, cx, 768);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 19px sans-serif';
+    ctx.fillText('Ayo ikut memancing & kalahkan rekor tangkapanku!', cx, 810);
+
+    return c.toDataURL('image/png');
+}
+
+window.openCatchScreenshotModal = function() {
+    latestCatchCardDataUrl = generateCatchCardImage();
+    if (!latestCatchCardDataUrl) return;
+
+    const modal = document.getElementById('ugShareCardModal');
+    const img = document.getElementById('ugShareCardPreviewImg');
+    if (img) img.src = latestCatchCardDataUrl;
+    if (modal) modal.classList.remove('hidden');
+};
+
+window.closeCatchScreenshotModal = function() {
+    const modal = document.getElementById('ugShareCardModal');
+    if (modal) modal.classList.add('hidden');
+};
+
+window.downloadCatchScreenshot = function() {
+    if (!latestCatchCardDataUrl) return;
+    const spec = ugFishState.lastCaughtSpecies;
+    const fileName = `tangkapan_${spec ? spec.id : 'ikan'}_${Date.now()}.png`;
+
+    const link = document.createElement('a');
+    link.href = latestCatchCardDataUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    showPantaiPopup('Gambar hasil tangkapan berhasil disimpan ke galeri/unduhan!', 'success');
+};
+
+window.shareCatchScreenshotToWA = async function() {
+    if (!latestCatchCardDataUrl) return;
+    const spec = ugFishState.lastCaughtSpecies;
+    const playerName = (typeof playerCustomName !== 'undefined' && playerCustomName) ? playerCustomName : 'Aku';
+    const shareText = `🎣 Strike! ${playerName} baru saja menangkap *${spec ? spec.name : 'Ikan'}* (${spec ? spec.rarity : ''}) senilai *${spec ? spec.price : 0} Koin Nelayan* di Pantai! 🌊🐟`;
+
+    try {
+        // Konversi DataURL ke File agar bisa dibagikan langsung sebagai gambar di HP (WhatsApp/Galeri)
+        const res = await fetch(latestCatchCardDataUrl);
+        const blob = await res.blob();
+        const file = new File([blob], `hasil_mancing_${spec ? spec.id : 'ikan'}.png`, { type: 'image/png' });
+
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({
+                title: 'Hasil Tangkapan Memancing Pantai',
+                text: shareText,
+                files: [file]
+            });
+            return;
+        }
+    } catch (err) {
+        if (err && err.name === 'AbortError') return;
+    }
+
+    // Fallback untuk browser desktop yang belum mendukung share file langsung: unduh gambar & buka WhatsApp Web
+    downloadCatchScreenshot();
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
+    window.open(waUrl, '_blank');
 };
 
 function underwaterFishingLoop(now) {
@@ -494,22 +888,47 @@ function underwaterFishingLoop(now) {
     if (ugFishState.bannerTimer > 0) {
         ugFishState.bannerTimer -= dt;
     }
+    if (ugFishState.shockTimer > 0) {
+        ugFishState.shockTimer -= dt;
+    }
 
-    // Gerakkan kail kiri-kanan selama berada di dalam air
+    // Update pertarungan "IKAN MELAWAN"
+    if (ugFishState.phase === 'fighting') {
+        ugFishState.fightProgress -= ugFishState.fightDrainRate * dt;
+        if (ugFishState.fightProgress <= 0) {
+            ugFishState.fightProgress = 0;
+            updateFightProgressUi();
+            finishFishFight(false);
+        } else {
+            updateFightProgressUi();
+        }
+    }
+
+    // Gerakkan kail kiri-kanan & atas-bawah dengan analog selama di dalam air
     if (ugFishState.phase === 'dropping' || ugFishState.phase === 'bottom' || ugFishState.phase === 'reeling') {
-        ugFishState.hookXRatio += ugFishState.joyInputX * 0.60 * dt;
+        ugFishState.hookXRatio += ugFishState.joyInputX * 0.62 * dt;
         ugFishState.hookXRatio = Math.max(0.08, Math.min(0.92, ugFishState.hookXRatio));
 
         if (ugFishState.phase === 'dropping') {
-            ugFishState.depthMeters += 4.2 * dt;
+            if (ugFishState.joyInputY < -0.2) {
+                ugFishState.depthMeters = Math.max(1.0, ugFishState.depthMeters + ugFishState.joyInputY * 6.5 * dt);
+            } else {
+                const extraDown = Math.max(0, ugFishState.joyInputY) * 3.5;
+                ugFishState.depthMeters += (4.2 + extraDown) * dt;
+            }
+
             if (ugFishState.depthMeters >= ugFishState.maxDepthMeters) {
                 ugFishState.depthMeters = ugFishState.maxDepthMeters;
-                // Saat menyentuh dasar, kail DIAM menunggu tombol TARIK ditekan!
                 ugFishState.phase = 'bottom';
-                showFishingBanner('Kail menyentuh dasar laut! Tekan tombol TARIK untuk menarik ke atas!', 999);
+                showFishingBanner('Dasar laut! Geser analog cari ikan & hindari 🪼 ubur-ubur!', 999);
+            }
+        } else if (ugFishState.phase === 'bottom') {
+            if (Math.abs(ugFishState.joyInputY) > 0.12) {
+                ugFishState.depthMeters += ugFishState.joyInputY * 6.8 * dt;
+                ugFishState.depthMeters = Math.max(1.0, Math.min(ugFishState.maxDepthMeters, ugFishState.depthMeters));
             }
         } else if (ugFishState.phase === 'reeling') {
-            const speedUp = ugFishState.hookedList.length >= HOOK_MAX_SLOTS ? 6.5 : 4.6;
+            const speedUp = ugFishState.hasTriedHookThisCast ? 7.0 : 4.8;
             ugFishState.depthMeters -= speedUp * dt;
             if (ugFishState.depthMeters <= 0) {
                 ugFishState.depthMeters = 0;
@@ -523,10 +942,19 @@ function underwaterFishingLoop(now) {
     ugFishState.fishes.forEach(f => {
         f.xRatio += f.speedX * dt;
         f.wobblePhase += dt * 4;
-        if (f.cooldown > 0) f.cooldown -= dt;
 
         if (f.xRatio > 0.94) { f.xRatio = 0.94; f.speedX = -Math.abs(f.speedX); f.dir = -1; }
         if (f.xRatio < 0.06) { f.xRatio = 0.06; f.speedX = Math.abs(f.speedX); f.dir = 1; }
+    });
+
+    // Update posisi ubur-ubur listrik berenang & berdenyut
+    ugFishState.jellyfishes.forEach(j => {
+        j.xRatio += j.speedX * dt;
+        j.pulsePhase += dt * 3.2;
+        j.depthM = j.baseDepthM + Math.sin(j.pulsePhase) * 0.9;
+
+        if (j.xRatio > 0.92) { j.xRatio = 0.92; j.speedX = -Math.abs(j.speedX); }
+        if (j.xRatio < 0.08) { j.xRatio = 0.08; j.speedX = Math.abs(j.speedX); }
     });
 
     // Update gelembung
@@ -634,15 +1062,15 @@ function underwaterFishingLoop(now) {
     const rodTipX = W * 0.48;
     const rodTipY = Math.max(-20, waterSurfaceY - 34);
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = ugFishState.shockTimer > 0 ? '#facc15' : 'rgba(255, 255, 255, 0.75)';
+    ctx.lineWidth = ugFishState.shockTimer > 0 ? 4 : 2;
     ctx.beginPath();
     ctx.moveTo(rodTipX, rodTipY);
     ctx.lineTo(hookX, hookScreenY);
     ctx.stroke();
 
-    // Cahaya kail aktif hanya saat phase === 'reeling' (sudah ditekan Tarik)
-    const isHookActive = (ugFishState.phase === 'reeling') && (ugFishState.hookedList.length < HOOK_MAX_SLOTS);
+    // Kail aktif menangkap 1 ikan hanya saat phase === 'reeling' & belum mencoba menangkap ikan pada tarikan ini
+    const isHookActive = (ugFishState.phase === 'reeling') && !ugFishState.hasTriedHookThisCast && (ugFishState.hookedList.length < HOOK_MAX_SLOTS);
     const glowGrad = ctx.createRadialGradient(hookX, hookScreenY, 4, hookX, hookScreenY, isHookActive ? 40 : 24);
     glowGrad.addColorStop(0, isHookActive ? 'rgba(74, 222, 128, 0.55)' : 'rgba(148, 163, 184, 0.25)');
     glowGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
@@ -666,6 +1094,40 @@ function underwaterFishingLoop(now) {
         ctx.fillText(hSpec.icon, hookX, hookScreenY + 14);
     }
 
+    // Render Ubur-ubur Listrik (🪼) & cek sengatan saat kail di dalam air
+    const canBeShocked = (ugFishState.phase === 'dropping' || ugFishState.phase === 'bottom' || ugFishState.phase === 'reeling') && ugFishState.shockTimer <= 0;
+
+    for (let j = ugFishState.jellyfishes.length - 1; j >= 0; j--) {
+        const jf = ugFishState.jellyfishes[j];
+        const jx = jf.xRatio * W;
+        const jy = waterSurfaceY + (jf.depthM * pxPerMeter);
+
+        if (jy > waterSurfaceY + 8 && jy < H + 40) {
+            // Aura listrik berdenyut di sekitar ubur-ubur
+            const pulseR = 24 + Math.sin(jf.pulsePhase * 2) * 5;
+            const jGlow = ctx.createRadialGradient(jx, jy, 4, jx, jy, pulseR);
+            jGlow.addColorStop(0, 'rgba(192, 132, 252, 0.55)');
+            jGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+            ctx.fillStyle = jGlow;
+            ctx.beginPath();
+            ctx.arc(jx, jy, pulseR, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.font = '28px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('🪼', jx, jy);
+        }
+
+        if (canBeShocked) {
+            const distJ = Math.hypot(jx - hookX, jy - hookScreenY);
+            if (distJ < jf.radius + 10) {
+                triggerJellyfishShock(j);
+                break;
+            }
+        }
+    }
+
     // Gambar ikan berenang & cek tabrakan HANYA saat tombol TARIK sudah ditekan (phase === 'reeling')
     const profile = getFishingProfile();
 
@@ -685,28 +1147,30 @@ function underwaterFishingLoop(now) {
             ctx.restore();
         }
 
-        // Hanya kena 1 ikan SAAT ditarik (reeling)
-        if (isHookActive && f.cooldown <= 0) {
+        if (isHookActive) {
             const dist = Math.hypot(fx - hookX, fy - hookScreenY);
             if (dist < (f.species.size * 0.75 + 14)) {
-                const successChance = calculateCatchSuccessChance(profile.rodLevel, f.species);
-                const isCaught = Math.random() <= successChance;
+                ugFishState.hasTriedHookThisCast = true;
 
-                if (isCaught) {
+                if (isEasyLowLevelCatch(f.species)) {
                     ugFishState.hookedList.push(f.species);
+                    ugFishState.lastCaughtSpecies = f.species;
+                    ugFishState.lastCatchDepth = ugFishState.depthMeters;
                     ugFishState.fishes.splice(i, 1);
-                    showFishingBanner(`🎉 ${f.species.name} tersangkut! Menarik ke perahu...`, 2.2);
+                    showFishingBanner(`🎉 Dapat ${f.species.name}! Menarik ke perahu...`, 2.0);
+                    updateUnderwaterHud();
                 } else {
-                    // Ikan lepas karena level pancing kurang tinggi / kurang beruntung
-                    f.cooldown = 3.0;
-                    profile.lives = Math.max(0, profile.lives - 1);
-                    saveFishingProfile(profile, true);
-                    showFishingBanner(`💨 ${f.species.name} lepas! (Pancing Lv.${profile.rodLevel} kurang kuat, -1 Nyawa)`, 2.6);
+                    startFishFightMiniGame(f, profile.rodLevel);
                 }
-                updateUnderwaterHud();
                 break;
             }
         }
+    }
+
+    // Kilatan layar saat tersengat ubur-ubur
+    if (ugFishState.shockTimer > 0) {
+        ctx.fillStyle = `rgba(250, 204, 21, ${Math.min(0.45, ugFishState.shockTimer)})`;
+        ctx.fillRect(0, 0, W, H);
     }
 
     // Banner informasi di tengah atas
