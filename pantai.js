@@ -29,8 +29,8 @@ const PANTAI_CONFIG = {
             id: 'toko_ikan', 
             name: 'Pasar Ikan & Toko Nelayan', 
             icon: '🏪', 
-            x: 560, 
-            y: 220, 
+            x: 80, 
+            y: 410, // Tepat di bawah bis dengan jarak ~150px (sekitar 3x animasi jalan)
             width: 240, 
             height: 160, 
             roofColor: '#0284c7',
@@ -42,11 +42,12 @@ const PANTAI_CONFIG = {
             id: 'dermaga_pancing', 
             name: 'Spot Memancing', 
             icon: '🎣', 
-            x: 1120, 
-            y: 720, 
-            width: 240, 
-            height: 150, 
-            roofColor: '#0369a1',
+            x: 1080, 
+            y: 700, 
+            width: 440, // Zona diperlebar ke kanan (dari 240 menjadi 440)
+            height: 180, 
+            isTransparent: true,      // Zona transparan tanpa kotak bangunan
+            hideBuildingVisual: true,
             customPantaiAction: 'memancing', 
             dialogTitle: 'Dermaga Memancing Pantai', 
             actionLabel: 'Mulai Memancing' 
@@ -72,6 +73,9 @@ function enforcePantaiBuildings() {
             ASSETS.toko_ikan = ASSETS.warung;
             assetsLoaded.toko_ikan = true;
         }
+        // Pastikan dermaga_pancing tidak merender gambar bangunan agar transparan
+        assetsLoaded.dermaga_pancing = false;
+        ASSETS.dermaga_pancing = null;
     }
 }
 
@@ -390,11 +394,11 @@ function generatePantaiTrees(treesArray) {
     enforcePantaiBuildings();
     if (!Array.isArray(treesArray)) return;
     const kelapaPositions = [
-        { x: 380, y: 140, size: 45 }, 
-        { x: 420, y: 380, size: 50 }, 
-        { x: 680, y: 420, size: 48 }, 
+        { x: 420, y: 140, size: 45 }, 
+        { x: 460, y: 380, size: 50 }, 
+        { x: 720, y: 420, size: 48 }, 
         { x: 860, y: 550, size: 52 }, 
-        { x: 320, y: 640, size: 46 }
+        { x: 420, y: 680, size: 46 }
     ];
     kelapaPositions.forEach(pos => { 
         treesArray.push({ x: pos.x, y: pos.y, size: pos.size, trunkHeight: 30, isKelapa: true }); 
