@@ -837,7 +837,8 @@ function setupGameEvents() {
             if (!isGameStarted) return;
             const isAnyModalOpen = !document.getElementById('dialogModal')?.classList.contains('hidden') ||
                                    !document.getElementById('editCharModal')?.classList.contains('hidden') ||
-                                   !document.getElementById('onlinePlayersModal')?.classList.contains('hidden');
+                                   !document.getElementById('onlinePlayersModal')?.classList.contains('hidden') ||
+                                   !document.getElementById('tamanPlaygroundOverlay')?.classList.contains('hidden');
             if (isAnyModalOpen) return;
 
             if (e.target.closest('#psAnalogStick') || e.target.closest('#btnInteract') || e.target.closest('#miniMapBtn')) return;
@@ -1024,6 +1025,15 @@ window.triggerInteraction = async function() {
     if (!nearbyBuilding) return;
     if (typeof setKelasModalFullscreen === 'function') setKelasModalFullscreen(false);
     if (nearbyBuilding.customBusMenu && typeof openBusDestinationModal === 'function') { openBusDestinationModal(); return; }
+
+    // Cek interaksi khusus Taman Bunga / Taman Bermain (taman.js)
+    const bId = String(nearbyBuilding.id || '').toLowerCase();
+    const bTitle = String(nearbyBuilding.dialogTitle || nearbyBuilding.name || '').toLowerCase();
+    if (typeof openTamanModal === 'function' && (bId === 'taman' || bId === 'taman_bunga' || bTitle.includes('taman'))) {
+        openTamanModal();
+        return;
+    }
+
     if (currentWorldLocation === 3 && typeof handleKelasInteraction === 'function' && handleKelasInteraction(nearbyBuilding)) return;
     if (currentWorldLocation === 2 && typeof handlePantaiInteraction === 'function' && handlePantaiInteraction(nearbyBuilding)) return;
     if (currentWorldLocation === 4 && typeof handleGunungInteraction === 'function' && handleGunungInteraction(nearbyBuilding)) return;
@@ -1450,6 +1460,7 @@ window.handleLogout = function() {
     if (typeof closeEditCharacterModal === 'function') closeEditCharacterModal();
     if (typeof closeOnlinePlayersModal === 'function') closeOnlinePlayersModal();
     if (typeof closeModal === 'function') closeModal();
+    if (typeof closeTamanModal === 'function') closeTamanModal();
     if (typeof closeKickConfirmModal === 'function') closeKickConfirmModal();
     if (typeof closeBuyConfirmModal === 'function') closeBuyConfirmModal();
     if (myPlayerRef) { myPlayerRef.remove(); myPlayerRef = null; }
