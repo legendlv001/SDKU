@@ -347,6 +347,8 @@ function drawMap(cameraX, cameraY, zoomScale) {
 
         ctx.save(); 
         ctx.font = 'bold 14px Fredoka, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
         const labelText = `${b.icon} ${b.name}`;
         const textWidth = ctx.measureText(labelText).width;
         const signX = bx + b.width / 2;
@@ -357,8 +359,6 @@ function drawMap(cameraX, cameraY, zoomScale) {
             ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
             ctx.strokeText(labelText, signX, signY);
             ctx.fillStyle = '#fde047';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
             ctx.fillText(labelText, signX, signY);
         } else {
             ctx.fillStyle = '#0f172a'; 
@@ -368,8 +368,6 @@ function drawMap(cameraX, cameraY, zoomScale) {
             ctx.strokeRect(signX - (textWidth + 20) / 2, signY - 12, textWidth + 20, 24);
             
             ctx.fillStyle = '#ffffff'; 
-            ctx.textAlign = 'center'; 
-            ctx.textBaseline = 'middle'; 
             ctx.fillText(labelText, signX, signY); 
         }
         ctx.restore();
