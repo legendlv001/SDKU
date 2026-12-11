@@ -30,7 +30,7 @@ const PANTAI_CONFIG = {
             name: 'Pasar Ikan & Toko Nelayan', 
             icon: '🏪', 
             x: 80, 
-            y: 410, // Tepat di bawah bis dengan jarak ~150px (sekitar 3x animasi jalan)
+            y: 410,
             width: 240, 
             height: 160, 
             roofColor: '#0284c7',
@@ -42,11 +42,28 @@ const PANTAI_CONFIG = {
             id: 'dermaga_pancing', 
             name: 'Spot Memancing', 
             icon: '🎣', 
-            x: 1080, 
-            y: 700, 
-            width: 440, // Zona diperlebar ke kanan (dari 240 menjadi 440)
-            height: 180, 
-            isTransparent: true,      // Zona transparan tanpa kotak bangunan
+            x: 1030, 
+            y: 520, 
+            width: 915, 
+            height: 380, 
+            noBoxFill: true,
+            isTransparent: true,
+            hideBuildingVisual: true,
+            customPantaiAction: 'memancing', 
+            dialogTitle: 'Dermaga Memancing Pantai', 
+            actionLabel: 'Mulai Memancing' 
+        },
+        { 
+            id: 'dermaga_pancing_atas', 
+            name: 'Spot Memancing', 
+            icon: '🎣', 
+            x: 1620, 
+            y: 250, 
+            width: 325, 
+            height: 270, 
+            isSilentZone: true,
+            noBoxFill: true,
+            isTransparent: true,
             hideBuildingVisual: true,
             customPantaiAction: 'memancing', 
             dialogTitle: 'Dermaga Memancing Pantai', 
@@ -76,6 +93,8 @@ function enforcePantaiBuildings() {
         // Pastikan dermaga_pancing tidak merender gambar bangunan agar transparan
         assetsLoaded.dermaga_pancing = false;
         ASSETS.dermaga_pancing = null;
+        assetsLoaded.dermaga_pancing_atas = false;
+        ASSETS.dermaga_pancing_atas = null;
     }
 }
 

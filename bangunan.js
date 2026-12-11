@@ -319,8 +319,9 @@ function drawMap(cameraX, cameraY, zoomScale) {
         if (b.isSilentZone) return;
 
         const bx = b.x - cameraX, by = b.y - cameraY;
+        const skipVisualBox = Boolean(b.noBoxFill || b.isTransparent || b.hideBuildingVisual);
         
-        if (!b.noBoxFill) {
+        if (!skipVisualBox) {
             if (assetsLoaded[b.id]) {
                 ctx.drawImage(ASSETS[b.id], bx, by, b.width, b.height);
             } else if (b.isPortal || b.customBusMenu) {
@@ -349,18 +350,28 @@ function drawMap(cameraX, cameraY, zoomScale) {
         const labelText = `${b.icon} ${b.name}`;
         const textWidth = ctx.measureText(labelText).width;
         const signX = bx + b.width / 2;
-        const signY = by - 12;
+        const signY = skipVisualBox ? (by + b.height / 2) : (by - 12);
 
-        ctx.fillStyle = '#0f172a'; 
-        ctx.fillRect(signX - (textWidth + 20) / 2, signY - 12, textWidth + 20, 24);
-        ctx.strokeStyle = '#38bdf8'; 
-        ctx.lineWidth = 2; 
-        ctx.strokeRect(signX - (textWidth + 20) / 2, signY - 12, textWidth + 20, 24);
-        
-        ctx.fillStyle = '#ffffff'; 
-        ctx.textAlign = 'center'; 
-        ctx.textBaseline = 'middle'; 
-        ctx.fillText(labelText, signX, signY); 
+        if (skipVisualBox) {
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+            ctx.strokeText(labelText, signX, signY);
+            ctx.fillStyle = '#fde047';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(labelText, signX, signY);
+        } else {
+            ctx.fillStyle = '#0f172a'; 
+            ctx.fillRect(signX - (textWidth + 20) / 2, signY - 12, textWidth + 20, 24);
+            ctx.strokeStyle = '#38bdf8'; 
+            ctx.lineWidth = 2; 
+            ctx.strokeRect(signX - (textWidth + 20) / 2, signY - 12, textWidth + 20, 24);
+            
+            ctx.fillStyle = '#ffffff'; 
+            ctx.textAlign = 'center'; 
+            ctx.textBaseline = 'middle'; 
+            ctx.fillText(labelText, signX, signY); 
+        }
         ctx.restore();
     });
     ctx.restore();
