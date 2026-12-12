@@ -1,7 +1,7 @@
 // ==========================================
 // MINI-GAME MEMANCING INTERAKTIF BAWAH LAUT (mancing.js)
 // - Analog joystick 360° (kiri-kanan & naik-turun) bebas mencari posisi ikan di dalam air
-// - Rintangan Ubur-ubur Listrik (🪼): menyengat kail (-1 nyawa & menarik kail naik) agar tidak berlama-lama
+// - Rintangan Ubur-ubur Listrik (🪼): menyengat kail saat turun/diam (aman saat ditarik naik!)
 // - Kail hanya menangkap 1 ikan saat tombol TARIK ditekan
 // - Ikan murah/lv rendah mudah didapat; ikan mahal memicu pertarungan "IKAN MELAWAN"
 // - Fitur Screenshot Kartu Tangkapan (Simpan ke Galeri & Bagikan ke WhatsApp)
@@ -124,7 +124,7 @@ function spawnUnderwaterEcosystem(rodLevel, maxDepth) {
         });
     }
 
-    // Spawn Ubur-ubur Listrik (🪼) sebagai rintangan agar pemain tidak berlama-lama
+    // Spawn Ubur-ubur Listrik (🪼) sebagai rintangan
     const jellyCount = Math.max(6, Math.floor(maxDepth / 4.2));
     for (let j = 0; j < jellyCount; j++) {
         const jDepth = 4.5 + ((j + 0.5) / jellyCount) * Math.max(6, maxDepth - 6);
@@ -176,7 +176,13 @@ window.openFishingModal = async function() {
     const modalContent = document.getElementById('modalContent');
     const modalActions = document.getElementById('modalActions');
 
-    if (modalTitle) modalTitle.innerHTML = `🎣 Dermaga Memancing Pantai`;
+    // Hapus teks judul "Dermaga Memancing Pantai" agar area layar lebih bersih
+    if (modalTitle) {
+        modalTitle.innerHTML = '';
+        if (modalTitle.parentElement) {
+            modalTitle.parentElement.classList.add('!py-1', '!border-b-0');
+        }
+    }
     if (modalActions) modalActions.innerHTML = '';
 
     if (modalContent && (!isPantaiCloudSynced || !isTokoPantaiPricesLoaded)) {
@@ -220,23 +226,23 @@ window.openFishingModal = async function() {
             <div id="ugFishingContainer" class="relative w-full h-full overflow-hidden select-none bg-sky-950">
                 <canvas id="ugFishingCanvas" class="block w-full h-full"></canvas>
 
-                <!-- HUD KIRI ATAS: TAS IKAN, KAIL & NYAWA -->
-                <div class="absolute top-2.5 left-2.5 z-20 flex flex-col gap-1.5 pointer-events-none">
-                    <div class="bg-amber-100/95 border-2 border-amber-800 rounded-xl px-2.5 py-1.5 shadow-md text-slate-900">
-                        <div class="flex items-center justify-between gap-2 text-[10px] font-extrabold">
-                            <span id="ugHudBagLabel">Tas Ikan ${totalFish}/${maxCap}</span>
-                            <span class="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px]">Pancing Lv.${profile.rodLevel} (${maxDepth}m)</span>
+                <!-- TOMBOL GABUNGAN KIRI ATAS: TAS, KAIL/NYAWA & MENU PEMAIN -->
+                <div class="absolute top-2.5 left-2.5 z-20">
+                    <button type="button" onclick="openPlayerBagPopup()" class="bg-amber-100/95 hover:bg-amber-50 active:scale-95 border-2 border-amber-800 rounded-xl px-3 py-1.5 shadow-md text-slate-900 flex items-center gap-2.5 cursor-pointer">
+                        <span class="text-lg leading-none">🎒</span>
+                        <div class="text-left">
+                            <div class="flex items-center gap-1.5 text-[11px] font-extrabold">
+                                <span id="ugHudBagLabel">Tas ${totalFish}/${maxCap}</span>
+                                <span class="text-amber-800">•</span>
+                                <span id="ugHudLivesLabel">${renderLivesHearts(profile.lives)}</span>
+                            </div>
+                            <div class="flex items-center gap-1.5 text-[9px] font-bold text-amber-900 mt-0.5">
+                                <span id="ugHudHookLabel">Kail 0/${HOOK_MAX_SLOTS}</span>
+                                <span>•</span>
+                                <span class="px-1.5 py-0.2 rounded bg-emerald-600 text-white">Lv.${profile.rodLevel} (${maxDepth}m)</span>
+                            </div>
                         </div>
-                        <div id="ugHudBagDots" class="flex items-center gap-1 mt-1"></div>
-                    </div>
-
-                    <div class="bg-amber-100/95 border-2 border-amber-800 rounded-xl px-2.5 py-1.5 shadow-md text-slate-900">
-                        <div class="flex items-center justify-between gap-2 text-[10px] font-extrabold">
-                            <span id="ugHudHookLabel">Kail 0/${HOOK_MAX_SLOTS}</span>
-                            <span id="ugHudLivesLabel">${renderLivesHearts(profile.lives)}</span>
-                        </div>
-                        <div id="ugHudHookDots" class="flex items-center gap-1 mt-1"></div>
-                    </div>
+                    </button>
                 </div>
 
                 <!-- HUD TENGAH ATAS: KEDALAMAN METER -->
@@ -249,17 +255,7 @@ window.openFishingModal = async function() {
                     </div>
                 </div>
 
-                <!-- HUD KANAN ATAS: TOMBOL PASAR IKAN & KELUAR -->
-                <div class="absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5">
-                    <button type="button" onclick="openFishShopModal()" class="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-extrabold rounded-xl text-[11px] border-2 border-amber-700 shadow-md cursor-pointer">
-                        🏪 Pasar Ikan
-                    </button>
-                    <button type="button" onclick="closeFishingModal()" class="w-8 h-8 bg-rose-600 hover:bg-rose-500 active:scale-95 text-white font-extrabold rounded-xl text-sm border-2 border-rose-900 shadow-md flex items-center justify-center cursor-pointer">
-                        ✕
-                    </button>
-                </div>
-
-                <!-- JOYSTICK 360° KIRI BAWAH (UNTUK MENGGERAKKAN KAIL ATAS-BAWAH & KIRI-KANAN) -->
+                <!-- JOYSTICK 360° KIRI BAWAH -->
                 <div id="ugFishJoystick" class="absolute bottom-5 left-5 z-20 w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-white/15 border-2 border-white/50 backdrop-blur-xs flex items-center justify-center touch-none cursor-pointer">
                     <span class="absolute top-1.5 text-[9px] text-white/75 font-bold pointer-events-none">▲</span>
                     <span class="absolute bottom-1.5 text-[9px] text-white/75 font-bold pointer-events-none">▼</span>
@@ -273,6 +269,45 @@ window.openFishingModal = async function() {
                     <span id="ugFishActionIcon" class="text-2xl sm:text-3xl leading-none">🎣</span>
                     <span id="ugFishActionLabel" class="text-[11px] sm:text-xs font-extrabold mt-1">Mancing</span>
                 </button>
+
+                <!-- POP-UP PEMAIN: ISI TAS, KAIL/NYAWA, PASAR & KELUAR -->
+                <div id="ugPlayerBagModal" class="hidden absolute inset-0 z-30 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div class="w-full max-w-sm bg-amber-50 border-4 border-amber-800 rounded-3xl p-4 sm:p-5 shadow-2xl text-slate-900">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="text-base sm:text-lg font-extrabold text-amber-950">🎒 Tas & Status Pemancing</h3>
+                            <button type="button" onclick="closePlayerBagPopup()" class="w-8 h-8 rounded-xl bg-amber-200 hover:bg-amber-300 border border-amber-700 text-amber-950 font-extrabold text-xs cursor-pointer">✕</button>
+                        </div>
+
+                        <!-- Info Kail & Nyawa -->
+                        <div class="grid grid-cols-2 gap-2 mb-3">
+                            <div class="p-2.5 rounded-xl bg-amber-100 border border-amber-700/40 text-center">
+                                <div class="text-[10px] font-bold text-amber-900">Status Kail</div>
+                                <div id="ugModalHookStatus" class="text-xs font-extrabold text-slate-900 mt-0.5">0 / ${HOOK_MAX_SLOTS} Terisi</div>
+                            </div>
+                            <div class="p-2.5 rounded-xl bg-amber-100 border border-amber-700/40 text-center">
+                                <div class="text-[10px] font-bold text-amber-900">Nyawa Memancing</div>
+                                <div id="ugModalLivesStatus" class="text-xs font-extrabold text-rose-600 mt-0.5">${renderLivesHearts(profile.lives)}</div>
+                            </div>
+                        </div>
+
+                        <!-- Daftar Isi Tas Ikan -->
+                        <div class="flex items-center justify-between text-xs font-extrabold text-amber-950 mb-1.5">
+                            <span>Isi Tas Ikan</span>
+                            <span id="ugModalBagCount">${totalFish} / ${maxCap}</span>
+                        </div>
+                        <div id="ugModalBagItems" class="space-y-1.5 max-h-44 overflow-y-auto pr-1 mb-3"></div>
+
+                        <!-- Tombol Pasar & Keluar -->
+                        <div class="grid grid-cols-2 gap-2">
+                            <button type="button" onclick="closePlayerBagPopup(); openFishShopModal();" class="py-2.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-extrabold rounded-xl text-xs border-2 border-amber-700 shadow cursor-pointer">
+                                🏪 Pasar Ikan
+                            </button>
+                            <button type="button" onclick="closeFishingModal()" class="py-2.5 bg-rose-600 hover:bg-rose-500 active:scale-95 text-white font-extrabold rounded-xl text-xs border-2 border-rose-900 shadow cursor-pointer">
+                                🚪 Keluar
+                            </button>
+                        </div>
+                    </div>
+                </div>
 
                 <!-- OVERLAY PERTARUNGAN: IKAN MELAWAN! -->
                 <div id="ugFightOverlay" class="hidden absolute inset-0 z-30 bg-slate-950/65 flex flex-col items-center justify-between py-12 px-4 cursor-pointer select-none" onclick="handleFightTap()">
@@ -362,10 +397,77 @@ window.openFishingModal = async function() {
 
 window.closeFishingModal = function() {
     stopUnderwaterFishingLoop();
+    const modalTitle = document.getElementById('modalTitle');
+    if (modalTitle && modalTitle.parentElement) {
+        modalTitle.parentElement.classList.remove('!py-1', '!border-b-0');
+    }
     if (typeof setPantaiModalFullscreen === 'function') {
         setPantaiModalFullscreen(false);
     }
     if (typeof closeModal === 'function') closeModal();
+};
+
+// ==========================================
+// POP-UP MENU PEMAIN (ISI TAS, KAIL/NYAWA, PASAR & KELUAR)
+// ==========================================
+window.openPlayerBagPopup = function() {
+    const profile = getFishingProfile();
+    const maxCap = getBasketCapacity(profile.basketLevel);
+    const totalBag = getTotalFishCount(profile.bag);
+    const catalog = (typeof PANTAI_FISH_CATALOG !== 'undefined') ? PANTAI_FISH_CATALOG : [];
+
+    const hookEl = document.getElementById('ugModalHookStatus');
+    const livesEl = document.getElementById('ugModalLivesStatus');
+    const countEl = document.getElementById('ugModalBagCount');
+    const itemsEl = document.getElementById('ugModalBagItems');
+
+    if (hookEl) {
+        const hookedFish = ugFishState.hookedList[0];
+        hookEl.textContent = hookedFish
+            ? `${hookedFish.icon} ${hookedFish.name} (1/${HOOK_MAX_SLOTS})`
+            : `Kosong (0/${HOOK_MAX_SLOTS})`;
+    }
+    if (livesEl) {
+        livesEl.textContent = `${renderLivesHearts(profile.lives)} (${profile.lives})`;
+    }
+    if (countEl) {
+        countEl.textContent = `${totalBag} / ${maxCap} Ikan`;
+    }
+
+    if (itemsEl) {
+        const bagEntries = Object.entries(profile.bag || {}).filter(([, qty]) => Number(qty) > 0);
+        if (bagEntries.length === 0) {
+            itemsEl.innerHTML = `
+                <div class="p-3 rounded-xl bg-amber-100/80 border border-amber-700/30 text-center text-xs text-amber-900">
+                    Tas ikanmu masih kosong. Ayo lempar kailmu!
+                </div>
+            `;
+        } else {
+            itemsEl.innerHTML = bagEntries.map(([fishId, qty]) => {
+                const spec = catalog.find(f => f.id === fishId) || { name: fishId, icon: '🐟', price: 0, rarity: 'Umum' };
+                return `
+                    <div class="flex items-center justify-between p-2 rounded-xl bg-amber-100 border border-amber-700/40">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xl">${spec.icon}</span>
+                            <div>
+                                <div class="text-xs font-extrabold text-slate-900">${spec.name} <span class="text-amber-700">x${qty}</span></div>
+                                <div class="text-[10px] text-slate-600">${spec.rarity}</div>
+                            </div>
+                        </div>
+                        <span class="text-xs font-extrabold text-emerald-700">${spec.price * Number(qty)} 🪙</span>
+                    </div>
+                `;
+            }).join('');
+        }
+    }
+
+    const modal = document.getElementById('ugPlayerBagModal');
+    if (modal) modal.classList.remove('hidden');
+};
+
+window.closePlayerBagPopup = function() {
+    const modal = document.getElementById('ugPlayerBagModal');
+    if (modal) modal.classList.add('hidden');
 };
 
 function setupUnderwaterControls() {
@@ -441,9 +543,7 @@ function updateUnderwaterHud() {
     const totalBag = getTotalFishCount(profile.bag);
 
     const bagLabel = document.getElementById('ugHudBagLabel');
-    const bagDots = document.getElementById('ugHudBagDots');
     const hookLabel = document.getElementById('ugHudHookLabel');
-    const hookDots = document.getElementById('ugHudHookDots');
     const livesLabel = document.getElementById('ugHudLivesLabel');
     const depthText = document.getElementById('ugHudDepthText');
     const depthBar = document.getElementById('ugHudDepthBar');
@@ -451,27 +551,11 @@ function updateUnderwaterHud() {
     const actionIcon = document.getElementById('ugFishActionIcon');
     const actionLabel = document.getElementById('ugFishActionLabel');
 
-    if (bagLabel) bagLabel.textContent = `Tas Ikan ${totalBag}/${maxCap}`;
+    if (bagLabel) bagLabel.textContent = `Tas ${totalBag}/${maxCap}`;
     if (livesLabel) livesLabel.textContent = renderLivesHearts(profile.lives);
-
-    if (bagDots) {
-        const showSlots = Math.min(8, maxCap);
-        let html = '';
-        for (let i = 0; i < showSlots; i++) {
-            const filled = i < totalBag;
-            html += `<span class="w-3.5 h-3.5 rounded-full border border-amber-800 ${filled ? 'bg-emerald-500' : 'bg-amber-200/70'}"></span>`;
-        }
-        bagDots.innerHTML = html;
-    }
-
-    if (hookLabel) hookLabel.textContent = `Kail ${ugFishState.hookedList.length}/${HOOK_MAX_SLOTS}`;
-    if (hookDots) {
-        const fishItem = ugFishState.hookedList[0];
-        if (fishItem) {
-            hookDots.innerHTML = `<span class="w-5 h-5 rounded-full bg-sky-200 border border-amber-800 flex items-center justify-center text-xs">${fishItem.icon}</span>`;
-        } else {
-            hookDots.innerHTML = `<span class="w-5 h-5 rounded-full bg-amber-200/70 border border-amber-800"></span>`;
-        }
+    if (hookLabel) {
+        const hookedFish = ugFishState.hookedList[0];
+        hookLabel.textContent = hookedFish ? `Kail ${hookedFish.icon} 1/${HOOK_MAX_SLOTS}` : `Kail 0/${HOOK_MAX_SLOTS}`;
     }
 
     if (depthText) {
@@ -843,7 +927,6 @@ window.shareCatchScreenshotToWA = async function() {
     const shareText = `🎣 Strike! ${playerName} baru saja menangkap *${spec ? spec.name : 'Ikan'}* (${spec ? spec.rarity : ''}) senilai *${spec ? spec.price : 0} Koin Nelayan* di Pantai! 🌊🐟`;
 
     try {
-        // Konversi DataURL ke File agar bisa dibagikan langsung sebagai gambar di HP (WhatsApp/Galeri)
         const res = await fetch(latestCatchCardDataUrl);
         const blob = await res.blob();
         const file = new File([blob], `hasil_mancing_${spec ? spec.id : 'ikan'}.png`, { type: 'image/png' });
@@ -860,7 +943,6 @@ window.shareCatchScreenshotToWA = async function() {
         if (err && err.name === 'AbortError') return;
     }
 
-    // Fallback untuk browser desktop yang belum mendukung share file langsung: unduh gambar & buka WhatsApp Web
     downloadCatchScreenshot();
     const waUrl = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
     window.open(waUrl, '_blank');
@@ -1094,8 +1176,9 @@ function underwaterFishingLoop(now) {
         ctx.fillText(hSpec.icon, hookX, hookScreenY + 14);
     }
 
-    // Render Ubur-ubur Listrik (🪼) & cek sengatan saat kail di dalam air
-    const canBeShocked = (ugFishState.phase === 'dropping' || ugFishState.phase === 'bottom' || ugFishState.phase === 'reeling') && ugFishState.shockTimer <= 0;
+    // Render Ubur-ubur Listrik (🪼)
+    // Aman / kebal saat fase 'reeling' (tarik menarik)
+    const canBeShocked = (ugFishState.phase === 'dropping' || ugFishState.phase === 'bottom') && ugFishState.shockTimer <= 0;
 
     for (let j = ugFishState.jellyfishes.length - 1; j >= 0; j--) {
         const jf = ugFishState.jellyfishes[j];
@@ -1103,7 +1186,6 @@ function underwaterFishingLoop(now) {
         const jy = waterSurfaceY + (jf.depthM * pxPerMeter);
 
         if (jy > waterSurfaceY + 8 && jy < H + 40) {
-            // Aura listrik berdenyut di sekitar ubur-ubur
             const pulseR = 24 + Math.sin(jf.pulsePhase * 2) * 5;
             const jGlow = ctx.createRadialGradient(jx, jy, 4, jx, jy, pulseR);
             jGlow.addColorStop(0, 'rgba(192, 132, 252, 0.55)');
