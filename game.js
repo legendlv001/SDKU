@@ -41,7 +41,20 @@ let USER_DATABASE = [
     { name: "Aisyah", gender: "P", role: "SISWI", status: "User", points: 50, tickets: 3, password: "123", hasFullCostumes: false, ownedCostumes: [], equippedCostume: "", equippedPet: "" }
 ];
 
+// Muat cache database dari localStorage agar login pertama kali langsung instan
+try {
+    const cachedUsersRaw = localStorage.getItem('openworld_users_cache');
+    if (cachedUsersRaw) {
+        const parsedCache = JSON.parse(cachedUsersRaw);
+        if (Array.isArray(parsedCache) && parsedCache.length > 0) {
+            USER_DATABASE = parsedCache;
+        }
+    }
+} catch (e) {}
+
 let isDatabaseReady = false;
+let activeFetchUsersPromise = null;
+let isLoggingInProgress = false;
 let playerPoints = 0;
 let playerTickets = 0;
 
@@ -157,17 +170,19 @@ function savePlayerPointsToFirebase() {
     }
 }
 
-window.forceFullscreenAndLandscape = async function() {
+window.forceFullscreenAndLandscape = function() {
     const docEl = document.documentElement;
     try {
         const requestFS = docEl.requestFullscreen || docEl.mozRequestFullScreen || docEl.webkitRequestFullScreen || docEl.msRequestFullscreen;
         if (requestFS && !document.fullscreenElement && !document.webkitFullscreenElement) {
-            await requestFS.call(docEl);
+            const p = requestFS.call(docEl);
+            if (p && p.catch) p.catch(() => {});
         }
     } catch (err) {}
     try {
         if (screen.orientation && screen.orientation.lock) {
-            await screen.orientation.lock('landscape');
+            const p = screen.orientation.lock('landscape');
+            if (p && p.catch) p.catch(() => {});
         }
     } catch (err) {}
 };
@@ -196,58 +211,77 @@ window.navigateToLocalHtml = function(targetHtmlUrl) {
     window.location.href = targetHtmlUrl;
 };
 
-async function fetchSpreadsheetUsers() {
+function fetchSpreadsheetUsers(showOverlay = false) {
+    if (activeFetchUsersPromise) return activeFetchUsersPromise;
+
     const errorMsg = document.getElementById('loginErrorMsg');
     if (errorMsg) errorMsg.classList.add('hidden');
-    showLoginLoading("Mengunduh data akun...");
+    if (showOverlay) showLoginLoading("Mengunduh data akun...");
 
-    try {
-        const response = await fetch(CSV_URL); 
-        if (!response.ok) throw new Error("Gagal mengunduh CSV");
-        
-        const csvText = await response.text(); 
-        const lines = csvText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-        
-        if (lines.length > 1) {
-            const fetchedUsers = [];
-            for (let i = 1; i < lines.length; i++) {
-                const cols = lines[i].split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(cell => cell.replace(/^"|"$/g, '').trim());
-                if (cols[0] && cols[0].toLowerCase() !== "nama") {
-                    const gCode = (cols[1] || "L").toUpperCase();
-                    const parsedPoints = parseInt((cols[4] || "0").replace(/[^0-9-]/g, ''), 10);
-                    const parsedTickets = parseInt((cols[6] || "0").replace(/[^0-9-]/g, ''), 10);
-                    const rawColH = (cols[7] || "").trim();
-                    const rawColI = (cols[8] || "").trim();
-                    const rawColJ = (cols[9] || "").trim();
+    activeFetchUsersPromise = (async () => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 7000);
 
-                    const isFullCostume = (gCode === 'A') || (rawColH.toLowerCase() === 'full');
+        try {
+            const response = await fetch(`${CSV_URL}&_t=${Date.now()}`, { signal: controller.signal });
+            clearTimeout(timeoutId);
+            if (!response.ok) throw new Error("Gagal mengunduh CSV");
+            
+            const csvText = await response.text(); 
+            const lines = csvText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+            
+            if (lines.length > 1) {
+                const fetchedUsers = [];
+                for (let i = 1; i < lines.length; i++) {
+                    const cols = lines[i].split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(cell => cell.replace(/^"|"$/g, '').trim());
+                    if (cols[0] && cols[0].toLowerCase() !== "nama") {
+                        const gCode = (cols[1] || "L").toUpperCase();
+                        const parsedPoints = parseInt((cols[4] || "0").replace(/[^0-9-]/g, ''), 10);
+                        const parsedTickets = parseInt((cols[6] || "0").replace(/[^0-9-]/g, ''), 10);
+                        const rawColH = (cols[7] || "").trim();
+                        const rawColI = (cols[8] || "").trim();
+                        const rawColJ = (cols[9] || "").trim();
 
-                    fetchedUsers.push({ 
-                        name: cols[0], 
-                        gender: gCode,
-                        role: (cols[2] || "SISWA").toUpperCase(),
-                        status: cols[3] || "User",
-                        points: isNaN(parsedPoints) ? 0 : parsedPoints,
-                        password: cols[5] || "",
-                        tickets: isNaN(parsedTickets) ? 0 : parsedTickets,
-                        hasFullCostumes: isFullCostume,
-                        ownedCostumes: isFullCostume 
-                            ? [] 
-                            : rawColH.split(',').map(s => s.trim()).filter(Boolean),
-                        equippedCostume: rawColI,
-                        equippedPet: rawColJ
-                    });
+                        const isFullCostume = (gCode === 'A') || (rawColH.toLowerCase() === 'full');
+
+                        fetchedUsers.push({ 
+                            name: cols[0], 
+                            gender: gCode,
+                            role: (cols[2] || "SISWA").toUpperCase(),
+                            status: cols[3] || "User",
+                            points: isNaN(parsedPoints) ? 0 : parsedPoints,
+                            password: cols[5] || "",
+                            tickets: isNaN(parsedTickets) ? 0 : parsedTickets,
+                            hasFullCostumes: isFullCostume,
+                            ownedCostumes: isFullCostume 
+                                ? [] 
+                                : rawColH.split(',').map(s => s.trim()).filter(Boolean),
+                            equippedCostume: rawColI,
+                            equippedPet: rawColJ
+                        });
+                    }
+                }
+                if (fetchedUsers.length > 0) {
+                    USER_DATABASE = fetchedUsers;
+                    try {
+                        localStorage.setItem('openworld_users_cache', JSON.stringify(fetchedUsers));
+                    } catch (e) {}
                 }
             }
-            if (fetchedUsers.length > 0) USER_DATABASE = fetchedUsers;
+        } catch (err) {
+            clearTimeout(timeoutId);
+        } finally {
+            isDatabaseReady = true;
+            activeFetchUsersPromise = null;
+            if (showOverlay) hideLoginLoading();
         }
-        isDatabaseReady = true;
-        hideLoginLoading();
-    } catch (err) { 
-        isDatabaseReady = true;
-        hideLoginLoading();
-    }
+    })();
+
+    return activeFetchUsersPromise;
 }
+
+// Mulai tarik data akun segera di latar belakang tanpa menunggu gambar selesai
+fetchSpreadsheetUsers(false);
 
 let currentUserAccount = null, selectedGender = 'male', playerCustomName = "", playerRole = "", isAdminUser = false;
 window.walkTimer = 0; let tempModalGender = null, nearbyBuilding = null, isGameStarted = false, currentWorldLocation = 1;
@@ -726,27 +760,44 @@ function startGameSession(matchedUser, savedPosition = null, isResume = false) {
     }
 }
 
-window.handleLogin = function(e) {
+window.handleLogin = async function(e) {
     if (e && e.preventDefault) e.preventDefault();
+    if (isLoggingInProgress || isGameStarted) return;
+
     const inputElem = document.getElementById('loginUsername');
     const passElem = document.getElementById('loginPassword');
     const rememberElem = document.getElementById('rememberPassword');
     const errorMsg = document.getElementById('loginErrorMsg');
     if (!inputElem || !passElem) return;
-
-    if (!isDatabaseReady) {
-        showLoginLoading("Sedang menyiapkan data akun, tunggu sebentar...");
-        return;
-    }
     
     const inputUsername = inputElem.value.trim();
     const inputPassword = passElem.value.trim();
-    if (!inputUsername || !inputPassword) return;
-    
+    if (!inputUsername || !inputPassword) {
+        if (errorMsg) {
+            errorMsg.innerHTML = `<span class="text-xs text-red-400 font-medium">Nama dan Password wajib diisi!</span>`;
+            errorMsg.classList.remove('hidden');
+        }
+        return;
+    }
+
+    isLoggingInProgress = true;
+    if (errorMsg) errorMsg.classList.add('hidden');
+    forceFullscreenAndLandscape();
+
     const cleanInput = inputUsername.replace(/\s+/g, ' ').toLowerCase();
-    const matchedUser = USER_DATABASE.find(user => user.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanInput);
+    let matchedUser = USER_DATABASE.find(user => user.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanInput);
+
+    // Jika akun belum ada di cache atau database belum selesai diunduh, tunggu sinkronisasi CSV secara otomatis
+    if (!isDatabaseReady && (!matchedUser || String(matchedUser.password).trim() !== inputPassword)) {
+        showLoginLoading("Memeriksa akun ke server...");
+        await fetchSpreadsheetUsers(false);
+        hideLoginLoading();
+        matchedUser = USER_DATABASE.find(user => user.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanInput);
+    }
 
     if (!matchedUser) {
+        isLoggingInProgress = false;
+        hideLoginLoading();
         if (errorMsg) {
             errorMsg.innerHTML = `<span class="text-xs text-red-400 font-medium">Nama "${inputUsername}" tidak terdaftar!</span>`; 
             errorMsg.classList.remove('hidden');
@@ -755,6 +806,8 @@ window.handleLogin = function(e) {
     }
 
     if (String(matchedUser.password).trim() !== inputPassword) {
+        isLoggingInProgress = false;
+        hideLoginLoading();
         if (errorMsg) {
             errorMsg.innerHTML = `<span class="text-xs text-red-400 font-medium">Password salah! Silakan periksa kembali.</span>`; 
             errorMsg.classList.remove('hidden');
@@ -768,14 +821,9 @@ window.handleLogin = function(e) {
         localStorage.removeItem('openworld_saved_login');
     }
 
-    if (errorMsg) errorMsg.classList.add('hidden');
-    showLoginLoading("Memasuki dunia game...");
-    forceFullscreenAndLandscape();
-
-    setTimeout(() => {
-        hideLoginLoading();
-        startGameSession(matchedUser, null, false);
-    }, 600);
+    hideLoginLoading();
+    isLoggingInProgress = false;
+    startGameSession(matchedUser, null, false);
 };
 
 function switchWorldLocation(targetLocId) {
@@ -837,8 +885,7 @@ function setupGameEvents() {
             if (!isGameStarted) return;
             const isAnyModalOpen = !document.getElementById('dialogModal')?.classList.contains('hidden') ||
                                    !document.getElementById('editCharModal')?.classList.contains('hidden') ||
-                                   !document.getElementById('onlinePlayersModal')?.classList.contains('hidden') ||
-                                   !document.getElementById('tamanPlaygroundOverlay')?.classList.contains('hidden');
+                                   !document.getElementById('onlinePlayersModal')?.classList.contains('hidden');
             if (isAnyModalOpen) return;
 
             if (e.target.closest('#psAnalogStick') || e.target.closest('#btnInteract') || e.target.closest('#miniMapBtn')) return;
@@ -1025,15 +1072,6 @@ window.triggerInteraction = async function() {
     if (!nearbyBuilding) return;
     if (typeof setKelasModalFullscreen === 'function') setKelasModalFullscreen(false);
     if (nearbyBuilding.customBusMenu && typeof openBusDestinationModal === 'function') { openBusDestinationModal(); return; }
-
-    // Cek interaksi khusus Taman Bunga / Taman Bermain (taman.js)
-    const bId = String(nearbyBuilding.id || '').toLowerCase();
-    const bTitle = String(nearbyBuilding.dialogTitle || nearbyBuilding.name || '').toLowerCase();
-    if (typeof openTamanModal === 'function' && (bId === 'taman' || bId === 'taman_bunga' || bTitle.includes('taman'))) {
-        openTamanModal();
-        return;
-    }
-
     if (currentWorldLocation === 3 && typeof handleKelasInteraction === 'function' && handleKelasInteraction(nearbyBuilding)) return;
     if (currentWorldLocation === 2 && typeof handlePantaiInteraction === 'function' && handlePantaiInteraction(nearbyBuilding)) return;
     if (currentWorldLocation === 4 && typeof handleGunungInteraction === 'function' && handleGunungInteraction(nearbyBuilding)) return;
@@ -1453,6 +1491,7 @@ window.closeOnlinePlayersModal = function() { document.getElementById('onlinePla
 
 window.handleLogout = function() { 
     isGameStarted = false; 
+    isLoggingInProgress = false;
     sessionStorage.removeItem('activeUserSession');
     sessionStorage.removeItem('savedPlayerPosition');
     document.body.classList.remove('game-active');
@@ -1460,7 +1499,6 @@ window.handleLogout = function() {
     if (typeof closeEditCharacterModal === 'function') closeEditCharacterModal();
     if (typeof closeOnlinePlayersModal === 'function') closeOnlinePlayersModal();
     if (typeof closeModal === 'function') closeModal();
-    if (typeof closeTamanModal === 'function') closeTamanModal();
     if (typeof closeKickConfirmModal === 'function') closeKickConfirmModal();
     if (typeof closeBuyConfirmModal === 'function') closeBuyConfirmModal();
     if (myPlayerRef) { myPlayerRef.remove(); myPlayerRef = null; }
@@ -1485,9 +1523,8 @@ window.closeModal = function() {
     if (modal) modal.classList.add('hidden');
 };
 
-window.addEventListener('load', async function() { 
+window.addEventListener('DOMContentLoaded', function() { 
     loadSavedCredentials();
-    await fetchSpreadsheetUsers(); 
     const savedSessionRaw = sessionStorage.getItem('activeUserSession');
     if (savedSessionRaw) {
         try {
