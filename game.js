@@ -41,7 +41,7 @@ let USER_DATABASE = [
     { name: "Aisyah", gender: "P", role: "SISWI", status: "User", points: 50, tickets: 3, password: "123", hasFullCostumes: false, ownedCostumes: [], equippedCostume: "", equippedPet: "" }
 ];
 
-// Muat cache database dari localStorage agar login pertama kali langsung instan
+// Muat cache database dari localStorage agar pengecekan akun cepat
 try {
     const cachedUsersRaw = localStorage.getItem('openworld_users_cache');
     if (cachedUsersRaw) {
@@ -68,6 +68,48 @@ function showLoginLoading(text) {
 function hideLoginLoading() {
     const popup = document.getElementById('loginLoadingPopup');
     if (popup) popup.classList.add('hidden');
+}
+
+// ==========================================
+// PRELOAD ASET BANGUNAN & PETA SAAT LOGIN
+// ==========================================
+function preloadLocationAssets(targetLocId = 1, maxWaitMs = 2000) {
+    if (typeof ASSETS === 'undefined' || typeof assetsLoaded === 'undefined') {
+        return Promise.resolve();
+    }
+
+    const keysByLocation = {
+        1: ['rumput_bg', 'kelas', 'perpus', 'gor', 'warung', 'mading', 'taman', 'bis', 'tree', 'male_sprite', 'female_sprite', 'admin_sprite'],
+        2: ['beach_bg', 'toko_ikan', 'bis', 'kelapa', 'male_sprite', 'female_sprite', 'admin_sprite'],
+        3: ['kelas_inside', 'male_sprite', 'female_sprite', 'admin_sprite'],
+        4: ['gunung_bg', 'pinus', 'bis', 'male_sprite', 'female_sprite', 'admin_sprite']
+    };
+
+    const assetKeys = keysByLocation[targetLocId] || keysByLocation[1];
+
+    const waitSingleImage = (key) => new Promise((resolve) => {
+        if (assetsLoaded[key]) return resolve();
+        const img = ASSETS[key];
+        if (!img) return resolve();
+        if (img.complete) {
+            if (img.naturalWidth > 0) assetsLoaded[key] = true;
+            return resolve();
+        }
+        img.addEventListener('load', () => {
+            assetsLoaded[key] = true;
+            resolve();
+        }, { once: true });
+        img.addEventListener('error', () => resolve(), { once: true });
+    });
+
+    const minVisualDelay = new Promise(resolve => setTimeout(resolve, 450));
+    const maxTimeout = new Promise(resolve => setTimeout(resolve, maxWaitMs));
+    const allAssetsReady = Promise.all([
+        Promise.all(assetKeys.map(waitSingleImage)),
+        minVisualDelay
+    ]);
+
+    return Promise.race([allAssetsReady, maxTimeout]);
 }
 
 window.togglePasswordVisibility = function() {
@@ -216,7 +258,7 @@ function fetchSpreadsheetUsers(showOverlay = false) {
 
     const errorMsg = document.getElementById('loginErrorMsg');
     if (errorMsg) errorMsg.classList.add('hidden');
-    if (showOverlay) showLoginLoading("Mengunduh data akun...");
+    if (showOverlay) showLoginLoading("Memeriksa data akun...");
 
     activeFetchUsersPromise = (async () => {
         const controller = new AbortController();
@@ -280,7 +322,7 @@ function fetchSpreadsheetUsers(showOverlay = false) {
     return activeFetchUsersPromise;
 }
 
-// Mulai tarik data akun segera di latar belakang tanpa menunggu gambar selesai
+// Mulai tarik data akun segera di latar belakang
 fetchSpreadsheetUsers(false);
 
 let currentUserAccount = null, selectedGender = 'male', playerCustomName = "", playerRole = "", isAdminUser = false;
@@ -787,11 +829,10 @@ window.handleLogin = async function(e) {
     const cleanInput = inputUsername.replace(/\s+/g, ' ').toLowerCase();
     let matchedUser = USER_DATABASE.find(user => user.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanInput);
 
-    // Jika akun belum ada di cache atau database belum selesai diunduh, tunggu sinkronisasi CSV secara otomatis
+    // Jika akun belum ada di cache atau database belum selesai diunduh, sinkronkan dulu
     if (!isDatabaseReady && (!matchedUser || String(matchedUser.password).trim() !== inputPassword)) {
-        showLoginLoading("Memeriksa akun ke server...");
+        showLoginLoading("Memeriksa akun...");
         await fetchSpreadsheetUsers(false);
-        hideLoginLoading();
         matchedUser = USER_DATABASE.find(user => user.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanInput);
     }
 
@@ -820,6 +861,10 @@ window.handleLogin = async function(e) {
     } else {
         localStorage.removeItem('openworld_saved_login');
     }
+
+    // Muat gambar peta & bangunan lokasi awal terlebih dahulu sebelum masuk ke kanvas
+    showLoginLoading("Memuat bangunan & peta...");
+    await preloadLocationAssets(1, 2000);
 
     hideLoginLoading();
     isLoggingInProgress = false;
@@ -1523,7 +1568,7 @@ window.closeModal = function() {
     if (modal) modal.classList.add('hidden');
 };
 
-window.addEventListener('DOMContentLoaded', function() { 
+window.addEventListener('DOMContentLoaded', async function() { 
     loadSavedCredentials();
     const savedSessionRaw = sessionStorage.getItem('activeUserSession');
     if (savedSessionRaw) {
@@ -1532,7 +1577,11 @@ window.addEventListener('DOMContentLoaded', function() {
             const savedPosRaw = sessionStorage.getItem('savedPlayerPosition');
             const savedPos = savedPosRaw ? JSON.parse(savedPosRaw) : null;
             sessionStorage.removeItem('savedPlayerPosition');
-            if (savedUser && savedUser.name) startGameSession(savedUser, savedPos, true);
+            if (savedUser && savedUser.name) {
+                const targetLoc = (savedPos && savedPos.location) ? savedPos.location : 1;
+                await preloadLocationAssets(targetLoc, 1500);
+                startGameSession(savedUser, savedPos, true);
+            }
         } catch (err) {}
     }
 });
