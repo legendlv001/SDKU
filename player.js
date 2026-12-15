@@ -282,3 +282,107 @@ function sendChatMessage() {
     input.value = "";
     resetUIAutoCloseTimer();
 }
+
+// ==========================================
+// AKSESORIS DI ATAS NAMA PEMAIN (EMOTIKON / FOTO / GIF)
+// ==========================================
+function isAccessoryMediaFile(val) {
+    if (!val) return false;
+    const v = String(val).trim();
+    return /^https?:\/\//i.test(v) || /\.(gif|png|jpg|jpeg|webp|svg)$/i.test(v) || v.includes('/');
+}
+
+function resolveAccessoryMediaUrl(val) {
+    const v = String(val || '').trim();
+    if (/^https?:\/\//i.test(v) || v.startsWith('assets/') || v.startsWith('./') || v.startsWith('/')) {
+        return v;
+    }
+    return `assets/aksesoris/${v}`;
+}
+
+window.drawAllPlayerAccessoriesOverlay = function(ctx, cameraX, cameraY, zoomScale) {
+    const canvas = document.getElementById('gameCanvas');
+    if (!canvas || !canvas.parentElement) return;
+
+    let overlayLayer = document.getElementById('playerAccessoryOverlayLayer');
+    if (!overlayLayer) {
+        overlayLayer = document.createElement('div');
+        overlayLayer.id = 'playerAccessoryOverlayLayer';
+        overlayLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:12;';
+        canvas.parentElement.appendChild(overlayLayer);
+    }
+
+    const targets = [];
+
+    if (typeof equippedAccessory !== 'undefined' && equippedAccessory) {
+        targets.push({
+            id: 'self_player',
+            x: player.x,
+            y: player.y,
+            value: equippedAccessory
+        });
+    }
+
+    if (window.otherPlayers && typeof currentWorldLocation !== 'undefined') {
+        Object.keys(window.otherPlayers).forEach(id => {
+            const pData = window.otherPlayers[id];
+            if (pData && pData.accessory && (pData.location || 1) === currentWorldLocation) {
+                targets.push({
+                    id: 'other_' + id,
+                    x: pData.x,
+                    y: pData.y,
+                    value: pData.accessory
+                });
+            }
+        });
+    }
+
+    const activeDomIds = new Set();
+
+    targets.forEach(t => {
+        const val = String(t.value || '').trim();
+        if (!val) return;
+
+        // Tepat di atas nama pemain (nama berada di renderY - 14)
+        const screenX = (t.x - cameraX) * zoomScale;
+        const screenY = ((t.y - cameraY) - (player.height / 2) - 30) * zoomScale;
+
+        if (!isAccessoryMediaFile(val)) {
+            ctx.save();
+            const fontSize = Math.max(14, Math.round(18 * zoomScale));
+            ctx.font = `${fontSize}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", Fredoka, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(val, screenX, screenY);
+            ctx.restore();
+        } else {
+            const domId = 'acc_badge_' + t.id.replace(/[^a-zA-Z0-9_-]/g, '_');
+            activeDomIds.add(domId);
+
+            let imgEl = document.getElementById(domId);
+            const mediaSrc = resolveAccessoryMediaUrl(val);
+            if (!imgEl) {
+                imgEl = document.createElement('img');
+                imgEl.id = domId;
+                imgEl.alt = 'Aksesoris';
+                imgEl.style.cssText = 'position:absolute;transform:translate(-50%,-50%);object-fit:contain;pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,0.65));';
+                overlayLayer.appendChild(imgEl);
+            }
+            if (imgEl.dataset.rawSrc !== mediaSrc) {
+                imgEl.dataset.rawSrc = mediaSrc;
+                imgEl.src = mediaSrc;
+            }
+            const badgeSize = Math.max(20, Math.round(24 * zoomScale));
+            imgEl.style.width = badgeSize + 'px';
+            imgEl.style.height = badgeSize + 'px';
+            imgEl.style.left = Math.round(screenX) + 'px';
+            imgEl.style.top = Math.round(screenY) + 'px';
+        }
+    });
+
+    Array.from(overlayLayer.children).forEach(child => {
+        if (!activeDomIds.has(child.id)) {
+            child.remove();
+        }
+    });
+};

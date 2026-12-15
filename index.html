@@ -219,7 +219,7 @@
         </div>
     </div>
 
-    <!-- Modal Profil: Dibagi Menjadi 3 Menu (Menu 1: Akun & Poin | Menu 2: Kostum | Menu 3: Pet) -->
+    <!-- Modal Profil: Dibagi Menjadi 4 Menu (Menu 1: Akun & Poin | Menu 2: Kostum | Menu 3: Aksesoris | Menu 4: Pet) -->
     <div id="editCharModal" onclick="if(event.target === this) closeEditCharacterModal()" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 md:p-4 hidden">
         <div class="bg-slate-900 border-2 border-yellow-400 rounded-3xl max-w-sm w-full p-4 md:p-5 shadow-2xl text-white flex flex-col items-center max-h-[88dvh] overflow-y-auto relative">
             <!-- Header Modal Profil -->
@@ -229,15 +229,18 @@
                 <button type="button" onclick="closeEditCharacterModal()" class="w-7 h-7 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center text-sm"><i class="fas fa-times"></i></button>
             </div>
 
-            <!-- Navigasi 3 Tab Menu Profil -->
-            <div class="grid grid-cols-3 gap-1.5 w-full mb-3 p-1 bg-slate-950 rounded-2xl border border-slate-800 shrink-0">
-                <button type="button" id="profileTabBtnPoin" onclick="switchProfileTab('poin')" class="py-1.5 px-2 rounded-xl text-[11px] font-extrabold transition bg-yellow-400 text-slate-950 shadow flex items-center justify-center gap-1">
+            <!-- Navigasi 4 Tab Menu Profil -->
+            <div class="grid grid-cols-4 gap-1 w-full mb-3 p-1 bg-slate-950 rounded-2xl border border-slate-800 shrink-0">
+                <button type="button" id="profileTabBtnPoin" onclick="switchProfileTab('poin')" class="py-1.5 px-1.5 rounded-xl text-[10px] font-extrabold transition bg-yellow-400 text-slate-950 shadow flex items-center justify-center gap-1">
                     <span>🪙</span> <span>Akun</span>
                 </button>
-                <button type="button" id="profileTabBtnKostum" onclick="switchProfileTab('kostum')" class="py-1.5 px-2 rounded-xl text-[11px] font-bold transition text-slate-300 hover:text-white hover:bg-slate-800 flex items-center justify-center gap-1">
+                <button type="button" id="profileTabBtnKostum" onclick="switchProfileTab('kostum')" class="py-1.5 px-1.5 rounded-xl text-[10px] font-bold transition text-slate-300 hover:text-white hover:bg-slate-800 flex items-center justify-center gap-1">
                     <span>👕</span> <span>Kostum</span>
                 </button>
-                <button type="button" id="profileTabBtnPet" onclick="switchProfileTab('pet')" class="py-1.5 px-2 rounded-xl text-[11px] font-bold transition text-slate-300 hover:text-white hover:bg-slate-800 flex items-center justify-center gap-1">
+                <button type="button" id="profileTabBtnAksesoris" onclick="switchProfileTab('aksesoris')" class="py-1.5 px-1.5 rounded-xl text-[10px] font-bold transition text-slate-300 hover:text-white hover:bg-slate-800 flex items-center justify-center gap-1">
+                    <span>✨</span> <span>Aksesoris</span>
+                </button>
+                <button type="button" id="profileTabBtnPet" onclick="switchProfileTab('pet')" class="py-1.5 px-1.5 rounded-xl text-[10px] font-bold transition text-slate-300 hover:text-white hover:bg-slate-800 flex items-center justify-center gap-1">
                     <span>🐾</span> <span>Pet</span>
                 </button>
             </div>
@@ -334,7 +337,20 @@
             </div>
 
             <!-- ========================================== -->
-            <!-- MENU 3: KHUSUS PET DIMILIKI                -->
+            <!-- MENU 3: KHUSUS AKSESORIS PRESTASI          -->
+            <!-- ========================================== -->
+            <div id="profileMenuAksesoris" class="w-full hidden">
+                <div class="flex items-center justify-between mb-2">
+                    <label class="text-xs font-bold text-yellow-300">✨ Aksesoris Prestasi:</label>
+                    <button type="button" onclick="equipPlayerAccessory('')" class="text-[10px] px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold transition">Lepas Aksesoris</button>
+                </div>
+                <div id="profileAccessoryWardrobe" class="grid grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1 bg-slate-950/60 p-2 rounded-2xl border border-slate-800">
+                    <!-- Daftar aksesoris prestasi diisi otomatis oleh game.js -->
+                </div>
+            </div>
+
+            <!-- ========================================== -->
+            <!-- MENU 4: KHUSUS PET DIMILIKI                -->
             <!-- ========================================== -->
             <div id="profileMenuPet" class="w-full hidden">
                 <div class="flex items-center justify-between mb-2">

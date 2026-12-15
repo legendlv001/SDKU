@@ -240,6 +240,7 @@ window.navigateToLocalHtml = function(targetHtmlUrl) {
             hasFullCostumes: hasFullCostumes,
             ownedCostumes: ownedCostumes,
             equippedCostume: equippedCostume,
+            equippedAccessory: equippedAccessory || "",
             equippedPet: (typeof equippedPet !== 'undefined') ? equippedPet : ""
         };
         sessionStorage.setItem('activeUserSession', JSON.stringify(updatedSession));
@@ -327,6 +328,116 @@ fetchSpreadsheetUsers(false);
 
 let currentUserAccount = null, selectedGender = 'male', playerCustomName = "", playerRole = "", isAdminUser = false;
 window.walkTimer = 0; let tempModalGender = null, nearbyBuilding = null, isGameStarted = false, currentWorldLocation = 1;
+
+// ==========================================
+// SISTEM AKSESORIS DARI SHEET "PRESTASI"
+// Kolom A: Nama | Kolom B: Kelas | Kolom C: Emotikon / Foto / GIF
+// ==========================================
+let ownedAccessories = [];
+let equippedAccessory = "";
+
+function getAccessoryStorageKey() {
+    return `openworld_equipped_acc_${(playerCustomName || 'guest').trim().toLowerCase()}`;
+}
+
+window.fetchPlayerAccessories = async function(forceRefresh = false) {
+    if (!playerCustomName) return;
+
+    const savedAcc = localStorage.getItem(getAccessoryStorageKey());
+    if (savedAcc !== null && !forceRefresh && equippedAccessory === "") {
+        equippedAccessory = savedAcc;
+    }
+
+    const container = document.getElementById('profileAccessoryWardrobe');
+    if (forceRefresh && container) {
+        container.innerHTML = `<div class="col-span-2 text-center text-xs text-slate-400 py-4">Memuat daftar aksesoris prestasi...</div>`;
+    }
+
+    try {
+        const res = await fetch(`${getSheetCsvUrl('Prestasi')}&_t=${Date.now()}`);
+        if (!res.ok) throw new Error("Gagal memuat sheet Prestasi");
+        const csvText = await res.text();
+        const lines = csvText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+
+        const targetName = playerCustomName.trim().replace(/\s+/g, ' ').toLowerCase();
+        const items = [];
+
+        for (let i = 1; i < lines.length; i++) {
+            const cols = lines[i].split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(c => c.replace(/^"|"$/g, '').trim());
+            const rowNama = (cols[0] || "").replace(/\s+/g, ' ').toLowerCase();
+            const rowKelas = cols[1] || "";
+            const rowAksesoris = cols[2] || "";
+
+            if (rowNama === targetName && rowAksesoris) {
+                items.push({
+                    id: `acc_${i}_${rowAksesoris}`,
+                    nama: cols[0],
+                    kelas: rowKelas,
+                    value: rowAksesoris
+                });
+            }
+        }
+
+        ownedAccessories = items;
+
+        if (equippedAccessory && !ownedAccessories.some(a => a.value === equippedAccessory)) {
+            equippedAccessory = "";
+            localStorage.removeItem(getAccessoryStorageKey());
+        }
+
+        renderProfileAccessoryWardrobe();
+        if (typeof updateMyPositionToFirebase === 'function') updateMyPositionToFirebase();
+    } catch (err) {
+        renderProfileAccessoryWardrobe();
+    }
+};
+
+window.equipPlayerAccessory = function(accValue) {
+    equippedAccessory = (equippedAccessory === accValue) ? "" : accValue;
+    localStorage.setItem(getAccessoryStorageKey(), equippedAccessory);
+    if (currentUserAccount) {
+        currentUserAccount.equippedAccessory = equippedAccessory;
+        sessionStorage.setItem('activeUserSession', JSON.stringify(currentUserAccount));
+    }
+    renderProfileAccessoryWardrobe();
+    if (typeof updateMyPositionToFirebase === 'function') updateMyPositionToFirebase();
+};
+
+window.renderProfileAccessoryWardrobe = function() {
+    const container = document.getElementById('profileAccessoryWardrobe');
+    if (!container) return;
+
+    if (!ownedAccessories || ownedAccessories.length === 0) {
+        container.innerHTML = `
+            <div class="col-span-2 text-center text-xs text-slate-400 p-3">
+                Belum ada aksesoris prestasi untuk <strong class="text-yellow-400">${playerCustomName}</strong>.
+            </div>
+        `;
+        return;
+    }
+
+    let html = '';
+    ownedAccessories.forEach(item => {
+        const isEquipped = (equippedAccessory === item.value);
+        const isMedia = (typeof isAccessoryMediaFile === 'function') && isAccessoryMediaFile(item.value);
+        const mediaSrc = (typeof resolveAccessoryMediaUrl === 'function') ? resolveAccessoryMediaUrl(item.value) : item.value;
+
+        const previewHTML = isMedia
+            ? `<img src="${mediaSrc}" alt="Aksesoris" class="w-9 h-9 object-contain mb-1" />`
+            : `<span class="text-2xl leading-none mb-1">${item.value}</span>`;
+
+        const safeVal = item.value.replace(/'/g, "\\'");
+        html += `
+            <button type="button" onclick="equipPlayerAccessory('${safeVal}')" class="flex flex-col items-center justify-center p-2.5 rounded-xl border ${isEquipped ? 'border-yellow-400 bg-slate-800 shadow' : 'border-slate-700 bg-slate-900 hover:bg-slate-800'} transition">
+                ${previewHTML}
+                <span class="text-[10px] font-bold text-white truncate w-full text-center">${item.kelas || 'Prestasi'}</span>
+                <span class="text-[9px] font-extrabold ${isEquipped ? 'text-emerald-400' : 'text-yellow-400'}">${isEquipped ? '✔ Dipakai' : 'Pakai'}</span>
+            </button>
+        `;
+    });
+
+    container.innerHTML = html;
+};
 
 // ==========================================
 // SISTEM AFK (AUTO LOGOUT 5 MENIT DIAM)
@@ -725,6 +836,7 @@ function updateMyPositionToFirebase() {
         y: player.y,
         gender: selectedGender,
         costume: equippedCostume || "",
+        accessory: equippedAccessory || "",
         pet: (typeof equippedPet !== 'undefined' && equippedPet) ? equippedPet : "",
         direction: player.direction,
         location: currentWorldLocation,
@@ -761,8 +873,11 @@ function startGameSession(matchedUser, savedPosition = null, isResume = false) {
         equippedCostume += '.png';
     }
 
+    equippedAccessory = (matchedUser.equippedAccessory || localStorage.getItem(getAccessoryStorageKey()) || "").trim();
+
     sessionStorage.setItem('activeUserSession', JSON.stringify(matchedUser));
     initPlayerPointsSync(matchedUser.points, matchedUser.tickets || 0);
+    fetchPlayerAccessories(false);
 
     if (typeof ensureShopCatalogLoaded === 'function') {
         ensureShopCatalogLoaded(false);
@@ -1068,6 +1183,10 @@ function gameLoop() {
 
     drawActiveChatBubblesOnCanvas(ctx, cameraX, cameraY, currentZoomScale);
 
+    if (typeof drawAllPlayerAccessoriesOverlay === 'function') {
+        drawAllPlayerAccessoriesOverlay(ctx, cameraX, cameraY, currentZoomScale);
+    }
+
     if (isMiniMapOpen) renderMiniMap();
     requestAnimationFrame(gameLoop);
 }
@@ -1315,14 +1434,16 @@ function renderMiniMap() {
 }
 
 // ==========================================
-// PERPINDAHAN 3 TAB MENU DI PROFIL (AKUN, KOSTUM, PET)
+// PERPINDAHAN 4 TAB MENU DI PROFIL (AKUN, KOSTUM, AKSESORIS, PET)
 // ==========================================
 window.switchProfileTab = function(tabName) {
     const menuPoin = document.getElementById('profileMenuPoin');
     const menuKostum = document.getElementById('profileMenuKostum');
+    const menuAksesoris = document.getElementById('profileMenuAksesoris');
     const menuPet = document.getElementById('profileMenuPet');
     const btnPoin = document.getElementById('profileTabBtnPoin');
     const btnKostum = document.getElementById('profileTabBtnKostum');
+    const btnAksesoris = document.getElementById('profileTabBtnAksesoris');
     const btnPet = document.getElementById('profileTabBtnPet');
 
     if (!menuPoin || !menuKostum || !btnPoin || !btnKostum) return;
@@ -1330,8 +1451,8 @@ window.switchProfileTab = function(tabName) {
     const activeCls = ['bg-yellow-400', 'text-slate-950', 'font-extrabold', 'shadow'];
     const inactiveCls = ['text-slate-300', 'hover:text-white', 'hover:bg-slate-800', 'font-bold'];
 
-    [menuPoin, menuKostum, menuPet].forEach(m => { if (m) m.classList.add('hidden'); });
-    [btnPoin, btnKostum, btnPet].forEach(b => {
+    [menuPoin, menuKostum, menuAksesoris, menuPet].forEach(m => { if (m) m.classList.add('hidden'); });
+    [btnPoin, btnKostum, btnAksesoris, btnPet].forEach(b => {
         if (!b) return;
         b.classList.remove(...activeCls);
         b.classList.add(...inactiveCls);
@@ -1344,6 +1465,11 @@ window.switchProfileTab = function(tabName) {
         if (typeof renderProfileCostumeWardrobe === 'function') {
             renderProfileCostumeWardrobe();
         }
+    } else if (tabName === 'aksesoris' && menuAksesoris && btnAksesoris) {
+        menuAksesoris.classList.remove('hidden');
+        btnAksesoris.classList.remove(...inactiveCls);
+        btnAksesoris.classList.add(...activeCls);
+        fetchPlayerAccessories(false);
     } else if (tabName === 'pet' && menuPet && btnPet) {
         menuPet.classList.remove('hidden');
         btnPet.classList.remove(...inactiveCls);
@@ -1537,6 +1663,8 @@ window.closeOnlinePlayersModal = function() { document.getElementById('onlinePla
 window.handleLogout = function() { 
     isGameStarted = false; 
     isLoggingInProgress = false;
+    equippedAccessory = "";
+    ownedAccessories = [];
     sessionStorage.removeItem('activeUserSession');
     sessionStorage.removeItem('savedPlayerPosition');
     document.body.classList.remove('game-active');
@@ -1553,6 +1681,8 @@ window.handleLogout = function() {
     if (dialogAutoCloseTimer) clearTimeout(dialogAutoCloseTimer);
     if (uiAutoCloseTimer) clearTimeout(uiAutoCloseTimer);
     window.activeChatBubbles = {};
+    const accOverlayLayer = document.getElementById('playerAccessoryOverlayLayer');
+    if (accOverlayLayer) accOverlayLayer.innerHTML = '';
     if (typeof otherPlayersPetState !== 'undefined') {
         Object.keys(otherPlayersPetState).forEach(k => delete otherPlayersPetState[k]);
     }
