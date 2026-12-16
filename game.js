@@ -1236,6 +1236,7 @@ window.triggerInteraction = async function() {
     if (!nearbyBuilding) return;
     if (typeof setKelasModalFullscreen === 'function') setKelasModalFullscreen(false);
     if (nearbyBuilding.customBusMenu && typeof openBusDestinationModal === 'function') { openBusDestinationModal(); return; }
+    if (nearbyBuilding.customTamanAction && typeof openTamanModal === 'function') { openTamanModal(); return; }
     if (currentWorldLocation === 3 && typeof handleKelasInteraction === 'function' && handleKelasInteraction(nearbyBuilding)) return;
     if (currentWorldLocation === 2 && typeof handlePantaiInteraction === 'function' && handlePantaiInteraction(nearbyBuilding)) return;
     if (currentWorldLocation === 4 && typeof handleGunungInteraction === 'function' && handleGunungInteraction(nearbyBuilding)) return;
