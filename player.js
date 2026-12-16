@@ -343,9 +343,9 @@ window.drawAllPlayerAccessoriesOverlay = function(ctx, cameraX, cameraY, zoomSca
         const val = String(t.value || '').trim();
         if (!val) return;
 
-        // Tepat di atas nama pemain (nama berada di renderY - 14)
+        // Dinaikkan menjadi -38 agar memiliki jarak yang pas di atas nama pemain (nama berada di renderY - 14)
         const screenX = (t.x - cameraX) * zoomScale;
-        const screenY = ((t.y - cameraY) - (player.height / 2) - 30) * zoomScale;
+        const screenY = ((t.y - cameraY) - (player.height / 2) - 38) * zoomScale;
 
         if (!isAccessoryMediaFile(val)) {
             ctx.save();
