@@ -24,6 +24,13 @@ const HALANG_DATA = {
         { x: 1650, y: 80, width: 230, height: 150 },   // Meja Guru (Kuning pojok kanan atas)
         { x: 35, y: 930, width: 310, height: 190 },    // Rak buku pojok kiri bawah
         { x: 365, y: 1030, width: 220, height: 90 }    // Kotak kontainer warna-warni bawah
+    ],
+    4: [
+        { x: 80, y: 160, width: 160, height: 80 },     // Bis Sekolah di Gunung
+        { x: 940, y: 565, width: 120, height: 75 },    // Api Unggun di tengah map (pusat 1000, 600)
+        { x: 745, y: 495, width: 120, height: 65 },    // Tenda Camping (Biru)
+        { x: 1145, y: 485, width: 120, height: 65 },   // Tenda Camping (Oranye)
+        { x: 825, y: 745, width: 120, height: 65 }     // Tenda Camping (Hijau)
     ]
 };
 
