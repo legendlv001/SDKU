@@ -38,17 +38,16 @@ const GUNUNG_CONFIG = {
         },
         {
             id: 'tenda_1',
-            name: 'Tenda Camping',
-            icon: '⛺',
+            name: 'Tenda Outbound 3D',
+            icon: '🧭',
             x: 740,
             y: 470,
             width: 130,
             height: 100,
             noBoxFill: true,
-            isCampingItem: true,
-            dialogTitle: 'Tenda Camping (Biru)',
-            dialogText: 'Tenda yang nyaman untuk beristirahat di bawah langit malam gunung yang sejuk dan tenang.',
-            actionLabel: 'Lihat Tenda'
+            openOutbound3D: true,
+            dialogTitle: 'Outbound Siaga 3D',
+            actionLabel: 'Main Outbound 3D'
         },
         {
             id: 'tenda_2',
@@ -120,7 +119,6 @@ function generateGunungTrees(treesArray) {
             tx = 140 + Math.random() * (mapW - 280);
             ty = 140 + Math.random() * (mapH - 280);
             nearSpawn = Math.hypot(tx - GUNUNG_CONFIG.spawnPoint.x, ty - GUNUNG_CONFIG.spawnPoint.y) < 180;
-            // Jauhkan pohon dari area api unggun di tengah map
             nearCamp = Math.hypot(tx - CAMPFIRE_POS.x, ty - CAMPFIRE_POS.y) < 340;
             insideBuilding = GUNUNG_CONFIG.buildings.some(b =>
                 tx > b.x - 50 && tx < b.x + b.width + 50 &&
@@ -145,13 +143,11 @@ function generateGunungTrees(treesArray) {
 // ==========================================
 function drawCampingTent(ctx, bx, by, w, h, mainColor, darkColor, stripeColor) {
     ctx.save();
-    // Bayangan tenda
     ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
     ctx.beginPath();
     ctx.ellipse(bx + w / 2, by + h - 8, w * 0.52, 14, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Tali & patok tenda
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.65)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -159,7 +155,6 @@ function drawCampingTent(ctx, bx, by, w, h, mainColor, darkColor, stripeColor) {
     ctx.moveTo(bx + w - 12, by + h - 18); ctx.lineTo(bx + w + 6, by + h - 6);
     ctx.stroke();
 
-    // Badan tenda segitiga
     ctx.fillStyle = mainColor;
     ctx.beginPath();
     ctx.moveTo(bx + w / 2, by + 6);
@@ -171,7 +166,6 @@ function drawCampingTent(ctx, bx, by, w, h, mainColor, darkColor, stripeColor) {
     ctx.strokeStyle = darkColor;
     ctx.stroke();
 
-    // Garis aksen tenda
     ctx.fillStyle = stripeColor;
     ctx.beginPath();
     ctx.moveTo(bx + w / 2, by + 6);
@@ -180,7 +174,6 @@ function drawCampingTent(ctx, bx, by, w, h, mainColor, darkColor, stripeColor) {
     ctx.closePath();
     ctx.fill();
 
-    // Pintu masuk tenda (gelap)
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
     ctx.moveTo(bx + w / 2, by + h * 0.38);
@@ -189,7 +182,6 @@ function drawCampingTent(ctx, bx, by, w, h, mainColor, darkColor, stripeColor) {
     ctx.closePath();
     ctx.fill();
 
-    // Pantulan cahaya api tipis di pintu tenda
     ctx.fillStyle = 'rgba(251, 146, 60, 0.28)';
     ctx.beginPath();
     ctx.moveTo(bx + w / 2, by + h * 0.45);
@@ -205,13 +197,11 @@ function drawBigCampfire(ctx, cx, cy, timeSec) {
     ctx.save();
     const flicker = Math.sin(timeSec * 12) * 0.08 + Math.cos(timeSec * 19) * 0.05;
 
-    // 1. Area tanah melingkar bekas perkemahan
     ctx.fillStyle = 'rgba(30, 20, 15, 0.65)';
     ctx.beginPath();
     ctx.ellipse(cx, cy + 10, 74, 42, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 2. Batu-batu melingkari api unggun
     const rockCount = 10;
     for (let i = 0; i < rockCount; i++) {
         const angle = (i / rockCount) * Math.PI * 2;
@@ -226,7 +216,6 @@ function drawBigCampfire(ctx, cx, cy, timeSec) {
         ctx.stroke();
     }
 
-    // 3. Tumpukan kayu bakar silang (besar)
     ctx.lineCap = 'round';
     ctx.strokeStyle = '#451a03';
     ctx.lineWidth = 13;
@@ -243,7 +232,6 @@ function drawBigCampfire(ctx, cx, cy, timeSec) {
     ctx.moveTo(cx + 36, cy + 18); ctx.lineTo(cx - 36, cy - 4);
     ctx.stroke();
 
-    // 4. Cahaya bara hangat di bawah api
     const glowGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, 115 + flicker * 80);
     glowGrad.addColorStop(0, 'rgba(255, 196, 60, 0.55)');
     glowGrad.addColorStop(0.5, 'rgba(249, 115, 22, 0.25)');
@@ -253,7 +241,6 @@ function drawBigCampfire(ctx, cx, cy, timeSec) {
     ctx.arc(cx, cy, 120, 0, Math.PI * 2);
     ctx.fill();
 
-    // 5. Nyala api luar (merah-oranye besar)
     const flameH = 98 * (1 + flicker);
     ctx.fillStyle = '#ea580c';
     ctx.beginPath();
@@ -263,7 +250,6 @@ function drawBigCampfire(ctx, cx, cy, timeSec) {
     ctx.quadraticCurveTo(cx, cy + 22, cx - 36, cy + 6);
     ctx.fill();
 
-    // 6. Nyala api tengah (oranye-kuning)
     const midH = 74 * (1 + flicker * 1.15);
     ctx.fillStyle = '#facc15';
     ctx.beginPath();
@@ -273,7 +259,6 @@ function drawBigCampfire(ctx, cx, cy, timeSec) {
     ctx.quadraticCurveTo(cx, cy + 16, cx - 24, cy + 6);
     ctx.fill();
 
-    // 7. Inti api (putih hangat)
     const coreH = 42 * (1 + flicker);
     ctx.fillStyle = '#fef9c3';
     ctx.beginPath();
@@ -283,7 +268,6 @@ function drawBigCampfire(ctx, cx, cy, timeSec) {
     ctx.quadraticCurveTo(cx, cy + 12, cx - 12, cy + 6);
     ctx.fill();
 
-    // 8. Percikan bara api melayang
     for (let i = 0; i < 8; i++) {
         const sparkPhase = (timeSec * 0.75 + i * 0.21) % 1;
         const sx = cx + Math.sin(timeSec * 3.5 + i * 2.1) * (20 + sparkPhase * 28);
@@ -305,17 +289,14 @@ function drawGunungNightLighting(ctx, canvas, cameraX, cameraY, zoomScale, timeS
     const fireY = CAMPFIRE_POS.y - cameraY;
     const flicker = Math.sin(timeSec * 10) * 14 + Math.cos(timeSec * 17) * 8;
 
-    // Layer gelap malam gunung (gunakan offscreen canvas agar lubang cahaya rapi)
     const nightCanvas = document.createElement('canvas');
     nightCanvas.width = Math.max(1, Math.ceil(viewW));
     nightCanvas.height = Math.max(1, Math.ceil(viewH));
     const nCtx = nightCanvas.getContext('2d');
 
-    // Warna malam pegunungan
     nCtx.fillStyle = 'rgba(2, 6, 23, 0.72)';
     nCtx.fillRect(0, 0, viewW, viewH);
 
-    // Lubangi kegelapan di area api unggun dengan cahaya radial
     nCtx.globalCompositeOperation = 'destination-out';
     const lightRadius = 330 + flicker;
     const fireHole = nCtx.createRadialGradient(fireX, fireY, 45, fireX, fireY, lightRadius);
@@ -327,7 +308,6 @@ function drawGunungNightLighting(ctx, canvas, cameraX, cameraY, zoomScale, timeS
     nCtx.arc(fireX, fireY, lightRadius, 0, Math.PI * 2);
     nCtx.fill();
 
-    // Cahaya kecil redup di dekat Halte Bis agar pemain tetap mudah melihat jalan pulang
     const busX = 160 - cameraX;
     const busY = 210 - cameraY;
     const busHole = nCtx.createRadialGradient(busX, busY, 20, busX, busY, 150);
@@ -341,7 +321,6 @@ function drawGunungNightLighting(ctx, canvas, cameraX, cameraY, zoomScale, timeS
     nCtx.globalCompositeOperation = 'source-over';
     ctx.drawImage(nightCanvas, 0, 0, viewW, viewH);
 
-    // Tambahan pendaran cahaya oranye hangat di sekitar api unggun
     const warmGlow = ctx.createRadialGradient(fireX, fireY, 10, fireX, fireY, 290 + flicker);
     warmGlow.addColorStop(0, 'rgba(251, 146, 60, 0.24)');
     warmGlow.addColorStop(0.5, 'rgba(234, 88, 12, 0.10)');
@@ -377,15 +356,11 @@ function drawGunungBackground(ctx, canvas, cameraX, cameraY, zoomScale) {
         }
     }
 
-    // Gambar 3 tenda camping di sekitar api unggun
     drawCampingTent(ctx, 740 - cameraX, 470 - cameraY, 130, 100, '#0284c7', '#0c4a6e', '#38bdf8');
     drawCampingTent(ctx, 1140 - cameraX, 460 - cameraY, 130, 100, '#ea580c', '#7c2d12', '#fb923c');
     drawCampingTent(ctx, 820 - cameraX, 720 - cameraY, 130, 100, '#16a34a', '#14532d', '#4ade80');
 
-    // Efek suasana malam gunung (terang di sekitar api unggun)
     drawGunungNightLighting(ctx, canvas, cameraX, cameraY, zoomScale, timeSec);
-
-    // Gambar api unggun besar di tengah map paling atas agar selalu terang menyala
     drawBigCampfire(ctx, CAMPFIRE_POS.x - cameraX, CAMPFIRE_POS.y - cameraY, timeSec);
 }
 
@@ -394,10 +369,92 @@ function drawGunungBackground(ctx, canvas, cameraX, cameraY, zoomScale) {
 // ==========================================
 function handleGunungInteraction(building) {
     if (!building) return false;
+
     if (building.customBusMenu && typeof openBusDestinationModal === 'function') {
         openBusDestinationModal();
         return true;
     }
+
+    // Panggil Mini-Game Outbound Pramuka Siaga 3D dari tenda.js
+    if (building.openOutbound3D) {
+        if (typeof OutboundPramuka3D !== 'undefined') {
+            const playerName = document.getElementById('charNameDisplay')?.textContent?.trim() || 'Siaga';
+            const playerRole = document.getElementById('charRoleDisplay')?.textContent?.trim() || '';
+
+            // Deteksi otomatis gender / role pemain dari currentUserAccount.gender (kostom.js)
+            let playerGender = 'male';
+            const accGender = (typeof currentUserAccount !== 'undefined' && currentUserAccount && currentUserAccount.gender)
+                ? String(currentUserAccount.gender).trim().toUpperCase()
+                : '';
+            const roleLower = playerRole.toLowerCase();
+
+            if (accGender === 'A' || roleLower.includes('admin')) {
+                playerGender = 'admin';
+            } else if (accGender === 'P' || roleLower.includes('siswi') || roleLower.includes('aisyah') || roleLower.includes('perempuan')) {
+                playerGender = 'female';
+            } else if (accGender === 'L') {
+                playerGender = 'male';
+            } else if (typeof selectedPlayerGender !== 'undefined' && selectedPlayerGender) {
+                playerGender = selectedPlayerGender;
+            }
+
+            // Ambil nama file kostum aktif dari kostom.js (misal: "lk_pramuka.png")
+            const activeCostumeFile = (typeof equippedCostume !== 'undefined' && equippedCostume)
+                ? equippedCostume
+                : '';
+
+            // Path tekstur lantai & pohon pinus
+            const groundTexture = (typeof ASSETS !== 'undefined' && (ASSETS.rumput_bg?.src || ASSETS.gunung_bg?.src))
+                ? (ASSETS.rumput_bg?.src || ASSETS.gunung_bg?.src)
+                : 'assets/rumput_bg.png';
+            const pineTexture = 'assets/pinus.png';
+
+            OutboundPramuka3D.start({
+                playerInfo: {
+                    name: playerName,
+                    role: playerRole,
+                    gender: playerGender,
+                    costumeFile: activeCostumeFile
+                },
+                textures: {
+                    ground: groundTexture,
+                    pineTree: pineTexture
+                },
+                onRewardStars: (jumlah) => {
+                    if (typeof playerPoints !== 'undefined') {
+                        playerPoints += jumlah;
+                        if (typeof savePlayerPointsToFirebase === 'function') {
+                            savePlayerPointsToFirebase();
+                        } else if (typeof updatePointsDisplay === 'function') {
+                            updatePointsDisplay();
+                        }
+                    }
+                },
+                onRewardTicket: (jumlah) => {
+                    if (typeof playerTickets !== 'undefined') {
+                        playerTickets += jumlah;
+                        if (typeof savePlayerTicketsToFirebase === 'function') {
+                            savePlayerTicketsToFirebase();
+                        }
+                    } else if (typeof currentUserAccount !== 'undefined' && currentUserAccount) {
+                        currentUserAccount.tickets = (Number(currentUserAccount.tickets) || 0) + jumlah;
+                        sessionStorage.setItem('activeUserSession', JSON.stringify(currentUserAccount));
+                    }
+                    const modalTiket = document.getElementById('modalTiketDisplay');
+                    if (modalTiket && typeof playerTickets !== 'undefined') {
+                        modalTiket.textContent = playerTickets;
+                    }
+                },
+                onExit: () => {
+                    if (typeof closeModal === 'function') closeModal();
+                }
+            });
+        } else {
+            alert("File tenda.js belum dimuat di index.html!");
+        }
+        return true;
+    }
+
     if (building.isCampingItem) {
         const modalTitle = document.getElementById('modalTitle');
         const modalContent = document.getElementById('modalContent');
@@ -411,6 +468,7 @@ function handleGunungInteraction(building) {
         if (typeof resetDialogAutoCloseTimer === 'function') resetDialogAutoCloseTimer();
         return true;
     }
+
     if (building.sheetName || building.isPortal || building.targetUrl) {
         return false;
     }
