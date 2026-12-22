@@ -1,7 +1,7 @@
 // tenda.js - Modul Mini-Game Berburu Harta Karun Pramuka Siaga 3D
 // Otomatis memuat Three.js, mendukung tekstur lantai & pohon pinus (assets/pinus.png),
-// nama pemain, karakter sprite 5x4 (kostom.js & default Admin/Aisyah/Ali),
-// hadiah 1 tiket/hari, serta UI & Kompas bulat rapi untuk layar landscape.
+// nama pemain, karakter sprite 5x4 dengan animasi arah jalan (0: Bawah, 1: Atas, 2: Kiri, 3: Kanan),
+// mengambil soal acak dari soal.js, hadiah 1 tiket/hari, serta UI & Kompas bulat rapi.
 
 const OutboundPramuka3D = {
   container: null,
@@ -26,7 +26,18 @@ const OutboundPramuka3D = {
   treasureSpawned: false,
   treasureOpened: false,
   keys: {},
-  speed: 0.22,
+  speed: 14, // unit per detik (dengan delta time)
+  lastTime: 0,
+
+  // Cache & Animasi Sprite 5x4
+  spriteCache: {},
+  spriteImg: null,
+  spriteCtx: null,
+  spriteTex: null,
+  spriteLoaded: false,
+  spriteDir: 0,        // 0: Bawah, 1: Atas, 2: Kiri, 3: Kanan
+  spriteFrame: 0,
+  spriteAnimTimer: 0,
 
   // Objek 3D
   player: null,
@@ -37,7 +48,7 @@ const OutboundPramuka3D = {
   // Posisi Peti Harta Karun (Tersembunyi di awal)
   treasurePos: { x: 4, z: 32 },
 
-  // Data Pos
+  // Data Pos (soal otomatis diisi acak dari soal.js saat start)
   checkpoints: [
     {
       id: 0, nama: "START (Titik Kumpul)", x: 0, z: 0, warna: 0x2ecc71, soal: null,
@@ -80,6 +91,24 @@ const OutboundPramuka3D = {
       clueSelanjutnya: "🎉 Semua tantangan selesai! PETI HARTA KARUN telah muncul! Pergilah jauh ke arah SELATAN (bawah) di dekat Pohon Tengah!"
     }
   ],
+
+  /**
+   * Mengambil soal acak dari soal.js untuk Pos 1 s/d Pos 4
+   */
+  acakSoalPos(kategori = 'pramuka') {
+    if (typeof ambilSoalAcak !== 'function') return; // Fallback ke soal bawaan jika soal.js belum dimuat
+    const jumlahPos = this.checkpoints.filter(cp => cp.id > 0).length;
+    const soalTerpilih = ambilSoalAcak(kategori, jumlahPos);
+    if (soalTerpilih.length === 0) return;
+
+    let idx = 0;
+    this.checkpoints.forEach(cp => {
+      if (cp.id > 0) {
+        cp.soal = soalTerpilih[idx % soalTerpilih.length];
+        idx++;
+      }
+    });
+  },
 
   /**
    * Memuat Three.js secara otomatis jika belum tersedia
@@ -141,12 +170,20 @@ const OutboundPramuka3D = {
     this.treasureOpened = false;
     this.keys = {};
     this.posMeshes = [];
+    this.spriteDir = 0;
+    this.spriteFrame = 0;
+    this.spriteAnimTimer = 0;
+    this.spriteLoaded = false;
+
+    // Ambil soal acak dari soal.js
+    this.acakSoalPos('pramuka');
 
     this.buildUI();
     this.init3D();
     this.bindEvents();
     this.updateClueUI();
     this.showToast(`Selamat datang, ${this.playerInfo.name}! Temukan Pos 1!`);
+    this.lastTime = performance.now();
     this.animate();
   },
 
@@ -274,7 +311,25 @@ const OutboundPramuka3D = {
   },
 
   /**
-   * Membangun karakter dari Sprite Sheet 5x4 (kostom.js atau default Admin/Aisyah/Ali)
+   * Menggambar ulang frame sprite berdasarkan arah (row) & langkah (col)
+   */
+  updatePlayerSprite() {
+    if (!this.spriteLoaded || !this.spriteImg || !this.spriteCtx || !this.spriteTex) return;
+    const cols = 5;
+    const rows = 4;
+    const frameW = Math.floor(this.spriteImg.width / cols);
+    const frameH = Math.floor(this.spriteImg.height / rows);
+    const sx = (this.spriteFrame % cols) * frameW;
+    const sy = (this.spriteDir % rows) * frameH;
+
+    this.spriteCtx.clearRect(0, 0, 128, 128);
+    this.spriteCtx.imageSmoothingEnabled = false;
+    this.spriteCtx.drawImage(this.spriteImg, sx, sy, frameW, frameH, 8, 4, 112, 120);
+    this.spriteTex.needsUpdate = true;
+  },
+
+  /**
+   * Membangun karakter dari Sprite Sheet 5x4 (dengan cache agar tidak download ulang)
    */
   buildPlayerMesh() {
     const g = new THREE.Group();
@@ -286,7 +341,6 @@ const OutboundPramuka3D = {
       const fileName = fileRaw.toLowerCase().endsWith('.png') ? fileRaw : `${fileRaw}.png`;
       spritePath = `assets/kostom/${fileName}`;
     } else {
-      // Gunakan sprite default jika tidak memakai kostum
       if (gender === 'admin') {
         spritePath = 'assets/Admin.png';
       } else if (gender === 'female') {
@@ -296,18 +350,16 @@ const OutboundPramuka3D = {
       }
     }
 
-    const img = new Image();
-    img.src = spritePath;
-
     const spriteCanvas = document.createElement('canvas');
     spriteCanvas.width = 128;
     spriteCanvas.height = 128;
-    const spriteTex = new THREE.CanvasTexture(spriteCanvas);
-    spriteTex.magFilter = THREE.NearestFilter;
-    spriteTex.minFilter = THREE.NearestFilter;
+    this.spriteCtx = spriteCanvas.getContext('2d');
+    this.spriteTex = new THREE.CanvasTexture(spriteCanvas);
+    this.spriteTex.magFilter = THREE.NearestFilter;
+    this.spriteTex.minFilter = THREE.NearestFilter;
 
     const spriteMat = new THREE.SpriteMaterial({
-      map: spriteTex,
+      map: this.spriteTex,
       transparent: true
     });
     const charSprite = new THREE.Sprite(spriteMat);
@@ -315,19 +367,20 @@ const OutboundPramuka3D = {
     charSprite.position.y = 1.25;
     g.add(charSprite);
 
-    img.onload = () => {
-      const ctx = spriteCanvas.getContext('2d');
-      ctx.clearRect(0, 0, spriteCanvas.width, spriteCanvas.height);
-      const cols = 5;
-      const rows = 4;
-      const frameW = Math.floor(img.width / cols);
-      const frameH = Math.floor(img.height / rows);
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(img, 0, 0, frameW, frameH, 8, 4, spriteCanvas.width - 16, spriteCanvas.height - 8);
-      spriteTex.needsUpdate = true;
-    };
+    if (this.spriteCache[spritePath]) {
+      this.spriteImg = this.spriteCache[spritePath];
+      this.spriteLoaded = true;
+      this.updatePlayerSprite();
+    } else {
+      this.spriteImg = new Image();
+      this.spriteImg.onload = () => {
+        this.spriteCache[spritePath] = this.spriteImg;
+        this.spriteLoaded = true;
+        this.updatePlayerSprite();
+      };
+      this.spriteImg.src = spritePath;
+    }
 
-    // Label nama di atas kepala
     g.add(this.createNameLabel(this.playerInfo.name));
     return g;
   },
@@ -339,6 +392,7 @@ const OutboundPramuka3D = {
 
     this.camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 120);
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.container.appendChild(this.renderer.domElement);
@@ -351,9 +405,7 @@ const OutboundPramuka3D = {
 
     const textureLoader = new THREE.TextureLoader();
 
-    // ==========================================
-    // LANTAI (Memuat Tekstur dari File Jika Ada)
-    // ==========================================
+    // Lantai
     const groundMat = new THREE.MeshLambertMaterial({ color: 0x558b3e });
     const groundGeo = new THREE.PlaneGeometry(96, 96);
     const groundMesh = new THREE.Mesh(groundGeo, groundMat);
@@ -377,9 +429,7 @@ const OutboundPramuka3D = {
       );
     }
 
-    // ==========================================
-    // POHON PINUS (Memuat Sprite assets/pinus.png, Fallback 3D)
-    // ==========================================
+    // Pohon Pinus
     const buatPohon3DFallback = (x, z) => {
       const g = new THREE.Group();
       const b = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 1.8, 8), new THREE.MeshLambertMaterial({ color: 0x6b4226 }));
@@ -450,7 +500,7 @@ const OutboundPramuka3D = {
       this.posMeshes.push({ data: cp, alas, bendera });
     });
 
-    // Peti Harta Karun 3D (Awalnya Tersembunyi)
+    // Peti Harta Karun 3D
     this.treasureChest = new THREE.Group();
     const bawah = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1, 1.2), new THREE.MeshLambertMaterial({ color: 0x8B4513 }));
     bawah.position.y = 0.5; bawah.castShadow = true;
@@ -463,7 +513,7 @@ const OutboundPramuka3D = {
     this.treasureChest.visible = false;
     this.scene.add(this.treasureChest);
 
-    // Pemain 3D (Sprite Sheet 5x4 dari kostom.js / default Admin, Aisyah, Ali)
+    // Pemain 3D
     this.player = this.buildPlayerMesh();
     this.scene.add(this.player);
   },
@@ -524,8 +574,7 @@ const OutboundPramuka3D = {
       this.treasureOpened = true;
       this.tutupAtas.rotation.x = -Math.PI / 2.2;
 
-      // Cek batas 1 tiket per hari (disimpan per nama pemain & tanggal hari ini)
-      const todayKey = new Date().toISOString().slice(0, 10); // format YYYY-MM-DD
+      const todayKey = new Date().toISOString().slice(0, 10);
       const storageKey = `ob_ticket_claimed_${this.playerInfo.name}_${todayKey}`;
 
       if (localStorage.getItem(storageKey) === '1') {
@@ -596,11 +645,58 @@ const OutboundPramuka3D = {
   animate() {
     this.animationId = requestAnimationFrame(() => this.animate());
 
+    const now = performance.now();
+    const dt = Math.min((now - (this.lastTime || now)) / 1000, 0.05);
+    this.lastTime = now;
+    const moveDist = this.speed * dt;
+
     let moved = false;
-    if (this.keys['arrowup'] || this.keys['w']) { this.player.position.z -= this.speed; moved = true; }
-    if (this.keys['arrowdown'] || this.keys['s']) { this.player.position.z += this.speed; moved = true; }
-    if (this.keys['arrowleft'] || this.keys['a']) { this.player.position.x -= this.speed; moved = true; }
-    if (this.keys['arrowright'] || this.keys['d']) { this.player.position.x += this.speed; moved = true; }
+    let newDir = this.spriteDir;
+
+    if (this.keys['arrowup'] || this.keys['w']) {
+      this.player.position.z -= moveDist;
+      newDir = 1; // Baris 1: Atas (Belakang)
+      moved = true;
+    }
+    if (this.keys['arrowdown'] || this.keys['s']) {
+      this.player.position.z += moveDist;
+      newDir = 0; // Baris 0: Bawah (Depan)
+      moved = true;
+    }
+    if (this.keys['arrowleft'] || this.keys['a']) {
+      this.player.position.x -= moveDist;
+      newDir = 2; // Baris 2: Kiri
+      moved = true;
+    }
+    if (this.keys['arrowright'] || this.keys['d']) {
+      this.player.position.x += moveDist;
+      newDir = 3; // Baris 3: Kanan
+      moved = true;
+    }
+
+    // Update animasi & arah sprite pemain
+    let needSpriteUpdate = false;
+    if (newDir !== this.spriteDir) {
+      this.spriteDir = newDir;
+      needSpriteUpdate = true;
+    }
+
+    if (moved) {
+      this.spriteAnimTimer += dt;
+      if (this.spriteAnimTimer >= 0.12) {
+        this.spriteAnimTimer = 0;
+        this.spriteFrame = (this.spriteFrame + 1) % 5;
+        needSpriteUpdate = true;
+      }
+    } else if (this.spriteFrame !== 0) {
+      this.spriteFrame = 0;
+      this.spriteAnimTimer = 0;
+      needSpriteUpdate = true;
+    }
+
+    if (needSpriteUpdate) {
+      this.updatePlayerSprite();
+    }
 
     this.player.position.x = Math.max(-42, Math.min(42, this.player.position.x));
     this.player.position.z = Math.max(-42, Math.min(42, this.player.position.z));
