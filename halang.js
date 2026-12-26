@@ -31,6 +31,10 @@ const HALANG_DATA = {
         { x: 745, y: 495, width: 120, height: 65 },    // Tenda Camping (Biru)
         { x: 1145, y: 485, width: 120, height: 65 },   // Tenda Camping (Oranye)
         { x: 825, y: 745, width: 120, height: 65 }     // Tenda Camping (Hijau)
+    ],
+    5: [
+        { x: 60, y: 395, width: 149, height: 97 }, // Bis Sekolah (Pilih Tujuan)
+        { x: 32, y: 48, width: 190, height: 134 } // KebunKu
     ]
 };
 

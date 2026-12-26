@@ -83,7 +83,7 @@ function preloadLocationAssets(targetLocId = 1, maxWaitMs = 2000) {
         2: ['beach_bg', 'toko_ikan', 'bis', 'kelapa', 'male_sprite', 'female_sprite', 'admin_sprite'],
         3: ['kelas_inside', 'male_sprite', 'female_sprite', 'admin_sprite'],
         4: ['gunung_bg', 'pinus', 'bis', 'male_sprite', 'female_sprite', 'admin_sprite'],
-        5: ['sawah_bg', 'bis', 'male_sprite', 'female_sprite', 'admin_sprite']
+        5: ['sawah_bg', 'kebunku', 'bis', 'male_sprite', 'female_sprite', 'admin_sprite']
     };
 
     const assetKeys = keysByLocation[targetLocId] || keysByLocation[1];
@@ -1004,6 +1004,8 @@ function switchWorldLocation(targetLocId) {
 
     if (typeof MAP_CONFIGS !== 'undefined' && MAP_CONFIGS[targetLocId]) {
         currentBuildings = MAP_CONFIGS[targetLocId].buildings;
+        MAP_WIDTH = MAP_CONFIGS[targetLocId].width || 2000;
+        MAP_HEIGHT = MAP_CONFIGS[targetLocId].height || 1200;
         const locationIndicatorBadge = document.getElementById('locationIndicatorBadge');
         if (locationIndicatorBadge) {
             const pinColor = targetLocId === 1 ? 'indigo' : (targetLocId === 2 ? 'cyan' : 'emerald');
@@ -1083,7 +1085,7 @@ function setupGameEvents() {
 }
 
 let isMiniMapOpen = false, userZoomModifier = 0;
-const MAP_WIDTH = 2000, MAP_HEIGHT = 1200;
+let MAP_WIDTH = 2000, MAP_HEIGHT = 1200;
 
 window.changeZoom = function(delta) { userZoomModifier = Math.max(-0.4, Math.min(0.8, userZoomModifier + delta)); };
 function getAdaptiveZoom() {

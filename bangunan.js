@@ -2,6 +2,7 @@
 // ASSET LOADER & MAP CONFIGURATIONS (LOKASI 1: SEKOLAH)
 // ==========================================
 const ASSETS = {
+    kebunku: new Image(),
     sawah_bg: new Image(),
     tree: new Image(), 
     kelapa: new Image(), 
@@ -24,6 +25,7 @@ const ASSETS = {
 };
 
 let assetsLoaded = {
+    kebunku: false,
     sawah_bg: false, 
     tree: false, 
     kelapa: false, 
@@ -58,6 +60,7 @@ ASSETS.bis.src = 'assets/bis.png';
 ASSETS.toko_ikan.src = 'assets/toko_ikan.png';
 ASSETS.beach_bg.src = 'assets/beach_bg.png'; 
 ASSETS.rumput_bg.src = 'assets/rumput_bg.png';
+ASSETS.kebunku.src = 'assets/kebunku.png';
 ASSETS.sawah_bg.src = 'assets/sawah_bg.png'; 
 ASSETS.gunung_bg.src = 'assets/gunung_bg.png';
 ASSETS.male_sprite.src = 'assets/male_sprite.png'; 
