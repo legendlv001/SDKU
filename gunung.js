@@ -51,17 +51,16 @@ const GUNUNG_CONFIG = {
         },
         {
             id: 'tenda_2',
-            name: 'Tenda Camping',
-            icon: '⛺',
+            name: 'Tenda Baris Berbaris 3D',
+            icon: '🫡',
             x: 1140,
             y: 460,
             width: 130,
             height: 100,
             noBoxFill: true,
-            isCampingItem: true,
-            dialogTitle: 'Tenda Camping (Oranye)',
-            dialogText: 'Perlengkapan camping sudah siap! Jangan lupa menjaga kebersihan alam sekitar gunung.',
-            actionLabel: 'Lihat Tenda'
+            openPBB3D: true,
+            dialogTitle: 'Baris Berbaris 3D',
+            actionLabel: 'Main PBB 3D'
         },
         {
             id: 'tenda_3',
@@ -367,6 +366,77 @@ function drawGunungBackground(ctx, canvas, cameraX, cameraY, zoomScale) {
 // ==========================================
 // 3. INTERAKSI AKSI DI GUNUNG
 // ==========================================
+function getGunungMiniGameOptions() {
+    const playerName = document.getElementById('charNameDisplay')?.textContent?.trim() || 'Siaga';
+    const playerRole = document.getElementById('charRoleDisplay')?.textContent?.trim() || '';
+
+    let playerGender = 'male';
+    const accGender = (typeof currentUserAccount !== 'undefined' && currentUserAccount && currentUserAccount.gender)
+        ? String(currentUserAccount.gender).trim().toUpperCase()
+        : '';
+    const roleLower = playerRole.toLowerCase();
+
+    if (accGender === 'A' || roleLower.includes('admin')) {
+        playerGender = 'admin';
+    } else if (accGender === 'P' || roleLower.includes('siswi') || roleLower.includes('aisyah') || roleLower.includes('perempuan')) {
+        playerGender = 'female';
+    } else if (accGender === 'L') {
+        playerGender = 'male';
+    } else if (typeof selectedPlayerGender !== 'undefined' && selectedPlayerGender) {
+        playerGender = selectedPlayerGender;
+    }
+
+    const activeCostumeFile = (typeof equippedCostume !== 'undefined' && equippedCostume)
+        ? equippedCostume
+        : '';
+
+    const groundTexture = (typeof ASSETS !== 'undefined' && (ASSETS.rumput_bg?.src || ASSETS.gunung_bg?.src))
+        ? (ASSETS.rumput_bg?.src || ASSETS.gunung_bg?.src)
+        : 'assets/rumput_bg.png';
+    const pineTexture = 'assets/pinus.png';
+
+    return {
+        playerInfo: {
+            name: playerName,
+            role: playerRole,
+            gender: playerGender,
+            costumeFile: activeCostumeFile
+        },
+        textures: {
+            ground: groundTexture,
+            pineTree: pineTexture
+        },
+        onRewardStars: (jumlah) => {
+            if (typeof playerPoints !== 'undefined') {
+                playerPoints += jumlah;
+                if (typeof savePlayerPointsToFirebase === 'function') {
+                    savePlayerPointsToFirebase();
+                } else if (typeof updatePointsDisplay === 'function') {
+                    updatePointsDisplay();
+                }
+            }
+        },
+        onRewardTicket: (jumlah) => {
+            if (typeof playerTickets !== 'undefined') {
+                playerTickets += jumlah;
+                if (typeof savePlayerTicketsToFirebase === 'function') {
+                    savePlayerTicketsToFirebase();
+                }
+            } else if (typeof currentUserAccount !== 'undefined' && currentUserAccount) {
+                currentUserAccount.tickets = (Number(currentUserAccount.tickets) || 0) + jumlah;
+                sessionStorage.setItem('activeUserSession', JSON.stringify(currentUserAccount));
+            }
+            const modalTiket = document.getElementById('modalTiketDisplay');
+            if (modalTiket && typeof playerTickets !== 'undefined') {
+                modalTiket.textContent = playerTickets;
+            }
+        },
+        onExit: () => {
+            if (typeof closeModal === 'function') closeModal();
+        }
+    };
+}
+
 function handleGunungInteraction(building) {
     if (!building) return false;
 
@@ -375,82 +445,22 @@ function handleGunungInteraction(building) {
         return true;
     }
 
-    // Panggil Mini-Game Outbound Pramuka Siaga 3D dari tenda.js
+    // Panggil Mini-Game Outbound Pramuka Siaga 3D dari tenda.js (Tenda 1 / Biru)
     if (building.openOutbound3D) {
         if (typeof OutboundPramuka3D !== 'undefined') {
-            const playerName = document.getElementById('charNameDisplay')?.textContent?.trim() || 'Siaga';
-            const playerRole = document.getElementById('charRoleDisplay')?.textContent?.trim() || '';
-
-            // Deteksi otomatis gender / role pemain dari currentUserAccount.gender (kostom.js)
-            let playerGender = 'male';
-            const accGender = (typeof currentUserAccount !== 'undefined' && currentUserAccount && currentUserAccount.gender)
-                ? String(currentUserAccount.gender).trim().toUpperCase()
-                : '';
-            const roleLower = playerRole.toLowerCase();
-
-            if (accGender === 'A' || roleLower.includes('admin')) {
-                playerGender = 'admin';
-            } else if (accGender === 'P' || roleLower.includes('siswi') || roleLower.includes('aisyah') || roleLower.includes('perempuan')) {
-                playerGender = 'female';
-            } else if (accGender === 'L') {
-                playerGender = 'male';
-            } else if (typeof selectedPlayerGender !== 'undefined' && selectedPlayerGender) {
-                playerGender = selectedPlayerGender;
-            }
-
-            // Ambil nama file kostum aktif dari kostom.js (misal: "lk_pramuka.png")
-            const activeCostumeFile = (typeof equippedCostume !== 'undefined' && equippedCostume)
-                ? equippedCostume
-                : '';
-
-            // Path tekstur lantai & pohon pinus
-            const groundTexture = (typeof ASSETS !== 'undefined' && (ASSETS.rumput_bg?.src || ASSETS.gunung_bg?.src))
-                ? (ASSETS.rumput_bg?.src || ASSETS.gunung_bg?.src)
-                : 'assets/rumput_bg.png';
-            const pineTexture = 'assets/pinus.png';
-
-            OutboundPramuka3D.start({
-                playerInfo: {
-                    name: playerName,
-                    role: playerRole,
-                    gender: playerGender,
-                    costumeFile: activeCostumeFile
-                },
-                textures: {
-                    ground: groundTexture,
-                    pineTree: pineTexture
-                },
-                onRewardStars: (jumlah) => {
-                    if (typeof playerPoints !== 'undefined') {
-                        playerPoints += jumlah;
-                        if (typeof savePlayerPointsToFirebase === 'function') {
-                            savePlayerPointsToFirebase();
-                        } else if (typeof updatePointsDisplay === 'function') {
-                            updatePointsDisplay();
-                        }
-                    }
-                },
-                onRewardTicket: (jumlah) => {
-                    if (typeof playerTickets !== 'undefined') {
-                        playerTickets += jumlah;
-                        if (typeof savePlayerTicketsToFirebase === 'function') {
-                            savePlayerTicketsToFirebase();
-                        }
-                    } else if (typeof currentUserAccount !== 'undefined' && currentUserAccount) {
-                        currentUserAccount.tickets = (Number(currentUserAccount.tickets) || 0) + jumlah;
-                        sessionStorage.setItem('activeUserSession', JSON.stringify(currentUserAccount));
-                    }
-                    const modalTiket = document.getElementById('modalTiketDisplay');
-                    if (modalTiket && typeof playerTickets !== 'undefined') {
-                        modalTiket.textContent = playerTickets;
-                    }
-                },
-                onExit: () => {
-                    if (typeof closeModal === 'function') closeModal();
-                }
-            });
+            OutboundPramuka3D.start(getGunungMiniGameOptions());
         } else {
             alert("File tenda.js belum dimuat di index.html!");
+        }
+        return true;
+    }
+
+    // Panggil Mini-Game Baris Berbaris 3D dari pbb.js (Tenda 2 / Oranye)
+    if (building.openPBB3D) {
+        if (typeof BarisBerbaris3D !== 'undefined') {
+            BarisBerbaris3D.start(getGunungMiniGameOptions());
+        } else {
+            alert("File pbb.js belum dimuat di index.html!");
         }
         return true;
     }
