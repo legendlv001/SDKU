@@ -82,7 +82,8 @@ function preloadLocationAssets(targetLocId = 1, maxWaitMs = 2000) {
         1: ['rumput_bg', 'kelas', 'perpus', 'gor', 'warung', 'mading', 'taman', 'bis', 'tree', 'male_sprite', 'female_sprite', 'admin_sprite'],
         2: ['beach_bg', 'toko_ikan', 'bis', 'kelapa', 'male_sprite', 'female_sprite', 'admin_sprite'],
         3: ['kelas_inside', 'male_sprite', 'female_sprite', 'admin_sprite'],
-        4: ['gunung_bg', 'pinus', 'bis', 'male_sprite', 'female_sprite', 'admin_sprite']
+        4: ['gunung_bg', 'pinus', 'bis', 'male_sprite', 'female_sprite', 'admin_sprite'],
+        5: ['sawah_bg', 'bis', 'male_sprite', 'female_sprite', 'admin_sprite']
     };
 
     const assetKeys = keysByLocation[targetLocId] || keysByLocation[1];
@@ -990,6 +991,9 @@ function switchWorldLocation(targetLocId) {
     currentWorldLocation = targetLocId;
 
     if (typeof MAP_CONFIGS !== 'undefined') {
+        if (!MAP_CONFIGS[5] && typeof SAWAH_CONFIG !== 'undefined') {
+            MAP_CONFIGS[5] = SAWAH_CONFIG;
+        }
         if (!MAP_CONFIGS[2] && typeof PANTAI_CONFIG !== 'undefined') {
             MAP_CONFIGS[2] = PANTAI_CONFIG;
         }
@@ -1016,6 +1020,10 @@ function switchWorldLocation(targetLocId) {
     } else if (targetLocId === 4 && typeof initGunungSpawn === 'function') {
         initGunungSpawn(player);
     } else if (targetLocId === 4) {
+        player.x = 240; player.y = 240;
+    } else if (targetLocId === 5 && typeof initSawahSpawn === 'function') {
+        initSawahSpawn(player);
+    } else if (targetLocId === 5) {
         player.x = 240; player.y = 240;
     } else if (typeof initSekolahSpawn === 'function') {
         initSekolahSpawn(player);
@@ -1240,6 +1248,7 @@ window.triggerInteraction = async function() {
     if (currentWorldLocation === 3 && typeof handleKelasInteraction === 'function' && handleKelasInteraction(nearbyBuilding)) return;
     if (currentWorldLocation === 2 && typeof handlePantaiInteraction === 'function' && handlePantaiInteraction(nearbyBuilding)) return;
     if (currentWorldLocation === 4 && typeof handleGunungInteraction === 'function' && handleGunungInteraction(nearbyBuilding)) return;
+    if (currentWorldLocation === 5 && typeof handleSawahInteraction === 'function' && handleSawahInteraction(nearbyBuilding)) return;
     if (nearbyBuilding.targetUrl) { navigateToLocalHtml(nearbyBuilding.targetUrl); return; }
     if (nearbyBuilding.isPortal) { switchWorldLocation(nearbyBuilding.targetLocation); return; }
 
@@ -1362,6 +1371,10 @@ function renderMiniMap() {
     } else {
         mCtx.fillStyle = (currentWorldLocation === 3 || currentWorldLocation === 4) ? '#166534' : ((currentWorldLocation === 2) ? '#0284c7' : '#15803d');
         mCtx.fillRect(0, 0, largeMapCanvas.width, largeMapCanvas.height);
+    }
+
+    if (currentWorldLocation === 5 && typeof assetsLoaded !== 'undefined' && assetsLoaded.sawah_bg && ASSETS.sawah_bg) {
+        mCtx.drawImage(ASSETS.sawah_bg, 0, 0, largeMapCanvas.width, largeMapCanvas.height);
     }
 
     const scaleX = largeMapCanvas.width / MAP_WIDTH;

@@ -2,6 +2,7 @@
 // ASSET LOADER & MAP CONFIGURATIONS (LOKASI 1: SEKOLAH)
 // ==========================================
 const ASSETS = {
+    sawah_bg: new Image(),
     tree: new Image(), 
     kelapa: new Image(), 
     pinus: new Image(),
@@ -22,7 +23,8 @@ const ASSETS = {
     kelas_inside: new Image()
 };
 
-let assetsLoaded = { 
+let assetsLoaded = {
+    sawah_bg: false, 
     tree: false, 
     kelapa: false, 
     pinus: false,
@@ -55,7 +57,8 @@ ASSETS.taman.src = 'assets/taman.png';
 ASSETS.bis.src = 'assets/bis.png'; 
 ASSETS.toko_ikan.src = 'assets/toko_ikan.png';
 ASSETS.beach_bg.src = 'assets/beach_bg.png'; 
-ASSETS.rumput_bg.src = 'assets/rumput_bg.png'; 
+ASSETS.rumput_bg.src = 'assets/rumput_bg.png';
+ASSETS.sawah_bg.src = 'assets/sawah_bg.png'; 
 ASSETS.gunung_bg.src = 'assets/gunung_bg.png';
 ASSETS.male_sprite.src = 'assets/male_sprite.png'; 
 ASSETS.female_sprite.src = 'assets/female_sprite.png'; 
@@ -149,6 +152,13 @@ window.openBusDestinationModal = function() {
             name: 'Lokasi : Gunung',
             desc: 'Jelajahi kawasan pegunungan pinus yang sejuk & rindang',
             btnClass: 'from-emerald-500/20 to-green-900/40 border-emerald-400/60 hover:border-emerald-400 text-emerald-300'
+        },
+        {
+            locId: 5,
+            icon: '🏞️',
+            name: 'Lokasi : Sawah',
+            desc: 'Jelajahi area Sawah',
+            btnClass: 'from-amber-500/20 to-orange-900/40 border-amber-400/60 hover:border-amber-400 text-amber-300'
         }
     ];
 
@@ -220,6 +230,7 @@ window.selectBusDestination = function(targetLoc) {
         }
         if (typeof player !== 'undefined') {
             if (targetLoc === 1) initSekolahSpawn(player);
+            else if (targetLoc === 5 && typeof initSawahSpawn === 'function') initSawahSpawn(player);
             else if (targetLoc === 2 && typeof initPantaiSpawn === 'function') initPantaiSpawn(player);
             else if (targetLoc === 4 && typeof initGunungSpawn === 'function') initGunungSpawn(player);
         }
@@ -267,7 +278,16 @@ function drawMap(cameraX, cameraY, zoomScale) {
     ctx.save(); 
     ctx.scale(zoomScale, zoomScale);
     
-    if (typeof currentWorldLocation !== 'undefined' && currentWorldLocation === 2) {
+    if (typeof currentWorldLocation !== 'undefined' && currentWorldLocation === 5) {
+        if (typeof drawSawahBackground === 'function') {
+            drawSawahBackground(ctx, canvas, cameraX, cameraY, zoomScale);
+        } else if (assetsLoaded.sawah_bg) {
+            ctx.drawImage(ASSETS.sawah_bg, -cameraX, -cameraY, mapW, mapH);
+        } else {
+            ctx.fillStyle = '#6b8e23';
+            ctx.fillRect(0, 0, canvas.width / zoomScale, canvas.height / zoomScale);
+        }
+    } else if (typeof currentWorldLocation !== 'undefined' && currentWorldLocation === 2) {
         if (typeof drawPantaiBackground === 'function') {
             drawPantaiBackground(ctx, canvas, cameraX, cameraY, zoomScale);
         } else if (assetsLoaded.beach_bg) {
