@@ -1,6 +1,7 @@
 // ==========================================
-// LINK GOOGLE APPS SCRIPT
+// game.js - Utama (Sudah Terhubung ke index.html, login.js & sekolah.js)
 // ==========================================
+// LINK GOOGLE APPS SCRIPT
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbztvCaoz9VoBwjNPUjzf_k_CMbqy9ICOhjT45WLKzmmUIw4aTIEiOaIm00mT-ylgn9o/exec";
 
 // ==========================================
@@ -54,21 +55,59 @@ try {
 
 let isDatabaseReady = false;
 let activeFetchUsersPromise = null;
-let isLoggingInProgress = false;
 let playerPoints = 0;
 let playerTickets = 0;
 
-function showLoginLoading(text) {
-    const popup = document.getElementById('loginLoadingPopup');
-    const textElem = document.getElementById('loginLoadingText');
-    if (textElem) textElem.innerText = text;
-    if (popup) popup.classList.remove('hidden');
-}
+// ==========================================
+// JEMBATAN UNTUK login.js
+// ==========================================
+window.verifyUserFromDatabase = async function(username, password) {
+    const cleanInput = username.replace(/\s+/g, ' ').toLowerCase();
+    let matchedUser = USER_DATABASE.find(user => user.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanInput);
 
-function hideLoginLoading() {
-    const popup = document.getElementById('loginLoadingPopup');
-    if (popup) popup.classList.add('hidden');
-}
+    // Jika akun belum ada di cache atau database belum selesai diunduh, sinkronkan dulu
+    if (!isDatabaseReady && (!matchedUser || String(matchedUser.password).trim() !== password)) {
+        await fetchSpreadsheetUsers(false);
+        matchedUser = USER_DATABASE.find(user => user.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanInput);
+    }
+
+    if (!matchedUser) return null;
+    if (String(matchedUser.password).trim() !== password) return null;
+
+    // Muat gambar peta & bangunan lokasi awal terlebih dahulu sebelum masuk ke kanvas
+    await preloadLocationAssets(1, 2000);
+    return matchedUser;
+};
+
+window.onLoginSuccess = function(userData) {
+    startGameSession(userData, null, false);
+};
+
+window.cleanupOnLogout = function() {
+    isGameStarted = false; 
+    equippedAccessory = "";
+    ownedAccessories = [];
+    sessionStorage.removeItem('activeUserSession');
+    sessionStorage.removeItem('savedPlayerPosition');
+    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
+    if (typeof closeEditCharacterModal === 'function') closeEditCharacterModal();
+    if (typeof closeOnlinePlayersModal === 'function') closeOnlinePlayersModal();
+    if (typeof closeModal === 'function') closeModal();
+    if (typeof closeKickConfirmModal === 'function') closeKickConfirmModal();
+    if (typeof closeBuyConfirmModal === 'function') closeBuyConfirmModal();
+    if (myPlayerRef) { myPlayerRef.remove(); myPlayerRef = null; }
+    if (db) db.ref('lastActiveTime').set(Date.now());
+    if (chatRefQuery) { chatRefQuery.off(); chatRefQuery = null; }
+    if (idleTimer) clearTimeout(idleTimer);
+    if (dialogAutoCloseTimer) clearTimeout(dialogAutoCloseTimer);
+    if (uiAutoCloseTimer) clearTimeout(uiAutoCloseTimer);
+    window.activeChatBubbles = {};
+    const accOverlayLayer = document.getElementById('playerAccessoryOverlayLayer');
+    if (accOverlayLayer) accOverlayLayer.innerHTML = '';
+    if (typeof otherPlayersPetState !== 'undefined') {
+        Object.keys(otherPlayersPetState).forEach(k => delete otherPlayersPetState[k]);
+    }
+};
 
 // ==========================================
 // PRELOAD ASET BANGUNAN & PETA SAAT LOGIN
@@ -83,7 +122,7 @@ function preloadLocationAssets(targetLocId = 1, maxWaitMs = 2000) {
         2: ['beach_bg', 'toko_ikan', 'bis', 'kelapa', 'male_sprite', 'female_sprite', 'admin_sprite'],
         3: ['kelas_inside', 'male_sprite', 'female_sprite', 'admin_sprite'],
         4: ['gunung_bg', 'pinus', 'bis', 'male_sprite', 'female_sprite', 'admin_sprite'],
-        5: ['sawah_bg', 'kebunku', 'bis', 'male_sprite', 'female_sprite', 'admin_sprite']
+        5: ['sawah_bg', 'kebunku', 'peternakan', 'bis', 'male_sprite', 'female_sprite', 'admin_sprite']
     };
 
     const assetKeys = keysByLocation[targetLocId] || keysByLocation[1];
@@ -111,33 +150,6 @@ function preloadLocationAssets(targetLocId = 1, maxWaitMs = 2000) {
     ]);
 
     return Promise.race([allAssetsReady, maxTimeout]);
-}
-
-window.togglePasswordVisibility = function() {
-    const passInput = document.getElementById('loginPassword');
-    const icon = document.getElementById('togglePassIcon');
-    if (!passInput) return;
-    if (passInput.type === 'password') {
-        passInput.type = 'text';
-        if (icon) icon.className = 'fas fa-eye-slash';
-    } else {
-        passInput.type = 'password';
-        if (icon) icon.className = 'fas fa-eye';
-    }
-};
-
-function loadSavedCredentials() {
-    try {
-        const savedRaw = localStorage.getItem('openworld_saved_login');
-        if (!savedRaw) return;
-        const saved = JSON.parse(savedRaw);
-        const userEl = document.getElementById('loginUsername');
-        const passEl = document.getElementById('loginPassword');
-        const remEl = document.getElementById('rememberPassword');
-        if (userEl && saved.username) userEl.value = saved.username;
-        if (passEl && saved.password) passEl.value = saved.password;
-        if (remEl) remEl.checked = true;
-    } catch (e) {}
 }
 
 // ==========================================
@@ -213,23 +225,6 @@ function savePlayerPointsToFirebase() {
     }
 }
 
-window.forceFullscreenAndLandscape = function() {
-    const docEl = document.documentElement;
-    try {
-        const requestFS = docEl.requestFullscreen || docEl.mozRequestFullScreen || docEl.webkitRequestFullScreen || docEl.msRequestFullscreen;
-        if (requestFS && !document.fullscreenElement && !document.webkitFullscreenElement) {
-            const p = requestFS.call(docEl);
-            if (p && p.catch) p.catch(() => {});
-        }
-    } catch (err) {}
-    try {
-        if (screen.orientation && screen.orientation.lock) {
-            const p = screen.orientation.lock('landscape');
-            if (p && p.catch) p.catch(() => {});
-        }
-    } catch (err) {}
-};
-
 window.navigateToLocalHtml = function(targetHtmlUrl) {
     if (!targetHtmlUrl) return;
     if (currentUserAccount) {
@@ -260,7 +255,7 @@ function fetchSpreadsheetUsers(showOverlay = false) {
 
     const errorMsg = document.getElementById('loginErrorMsg');
     if (errorMsg) errorMsg.classList.add('hidden');
-    if (showOverlay) showLoginLoading("Memeriksa data akun...");
+    if (showOverlay && typeof showLoginLoading === 'function') showLoginLoading("Memeriksa data akun...");
 
     activeFetchUsersPromise = (async () => {
         const controller = new AbortController();
@@ -317,7 +312,7 @@ function fetchSpreadsheetUsers(showOverlay = false) {
         } finally {
             isDatabaseReady = true;
             activeFetchUsersPromise = null;
-            if (showOverlay) hideLoginLoading();
+            if (showOverlay && typeof hideLoginLoading === 'function') hideLoginLoading();
         }
     })();
 
@@ -332,7 +327,6 @@ window.walkTimer = 0; let tempModalGender = null, nearbyBuilding = null, isGameS
 
 // ==========================================
 // SISTEM AKSESORIS DARI SHEET "PRESTASI"
-// Kolom A: Nama | Kolom B: Kelas | Kolom C: Emotikon / Foto / GIF
 // ==========================================
 let ownedAccessories = [];
 let equippedAccessory = "";
@@ -455,7 +449,7 @@ function resetIdleTimer() {
 
 function triggerAutoLogout() {
     if (!isGameStarted) return;
-    handleLogout();
+    if (typeof handleLogout === 'function') handleLogout();
     const errorMsg = document.getElementById('loginErrorMsg');
     if (errorMsg) { 
         errorMsg.innerText = "AFK selama 5 menit karena tidak ada aktivitas. Silakan login kembali."; 
@@ -523,7 +517,7 @@ function initFirebaseSync() {
         myKickRef.on('value', (snapshot) => {
             if (isGameStarted && snapshot.exists() && snapshot.val() === true) {
                 myKickRef.remove();
-                handleLogout();
+                if (typeof handleLogout === 'function') handleLogout();
                 showKickedInfoModal("Anda telah dikeluarkan dari permainan oleh Admin.");
             }
         });
@@ -918,75 +912,6 @@ function startGameSession(matchedUser, savedPosition = null, isResume = false) {
     }
 }
 
-window.handleLogin = async function(e) {
-    if (e && e.preventDefault) e.preventDefault();
-    if (isLoggingInProgress || isGameStarted) return;
-
-    const inputElem = document.getElementById('loginUsername');
-    const passElem = document.getElementById('loginPassword');
-    const rememberElem = document.getElementById('rememberPassword');
-    const errorMsg = document.getElementById('loginErrorMsg');
-    if (!inputElem || !passElem) return;
-    
-    const inputUsername = inputElem.value.trim();
-    const inputPassword = passElem.value.trim();
-    if (!inputUsername || !inputPassword) {
-        if (errorMsg) {
-            errorMsg.innerHTML = `<span class="text-xs text-red-400 font-medium">Nama dan Password wajib diisi!</span>`;
-            errorMsg.classList.remove('hidden');
-        }
-        return;
-    }
-
-    isLoggingInProgress = true;
-    if (errorMsg) errorMsg.classList.add('hidden');
-    forceFullscreenAndLandscape();
-
-    const cleanInput = inputUsername.replace(/\s+/g, ' ').toLowerCase();
-    let matchedUser = USER_DATABASE.find(user => user.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanInput);
-
-    // Jika akun belum ada di cache atau database belum selesai diunduh, sinkronkan dulu
-    if (!isDatabaseReady && (!matchedUser || String(matchedUser.password).trim() !== inputPassword)) {
-        showLoginLoading("Memeriksa akun...");
-        await fetchSpreadsheetUsers(false);
-        matchedUser = USER_DATABASE.find(user => user.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanInput);
-    }
-
-    if (!matchedUser) {
-        isLoggingInProgress = false;
-        hideLoginLoading();
-        if (errorMsg) {
-            errorMsg.innerHTML = `<span class="text-xs text-red-400 font-medium">Nama "${inputUsername}" tidak terdaftar!</span>`; 
-            errorMsg.classList.remove('hidden');
-        }
-        return;
-    }
-
-    if (String(matchedUser.password).trim() !== inputPassword) {
-        isLoggingInProgress = false;
-        hideLoginLoading();
-        if (errorMsg) {
-            errorMsg.innerHTML = `<span class="text-xs text-red-400 font-medium">Password salah! Silakan periksa kembali.</span>`; 
-            errorMsg.classList.remove('hidden');
-        }
-        return;
-    }
-
-    if (rememberElem && rememberElem.checked) {
-        localStorage.setItem('openworld_saved_login', JSON.stringify({ username: inputUsername, password: inputPassword }));
-    } else {
-        localStorage.removeItem('openworld_saved_login');
-    }
-
-    // Muat gambar peta & bangunan lokasi awal terlebih dahulu sebelum masuk ke kanvas
-    showLoginLoading("Memuat bangunan & peta...");
-    await preloadLocationAssets(1, 2000);
-
-    hideLoginLoading();
-    isLoggingInProgress = false;
-    startGameSession(matchedUser, null, false);
-};
-
 function switchWorldLocation(targetLocId) {
     currentWorldLocation = targetLocId;
 
@@ -1011,6 +936,14 @@ function switchWorldLocation(targetLocId) {
             const pinColor = targetLocId === 1 ? 'indigo' : (targetLocId === 2 ? 'cyan' : 'emerald');
             locationIndicatorBadge.innerHTML = `<i class="fas fa-map-pin text-${pinColor}-400"></i> <span id="currentLocationNameText">${MAP_CONFIGS[targetLocId].name}</span>`;
         }
+    } else if (targetLocId === 1 && typeof SEKOLAH_MAP !== 'undefined') {
+        // Fallback ke sekolah.js jika MAP_CONFIGS[1] belum tersedia
+        MAP_WIDTH = SEKOLAH_MAP.width || 1600;
+        MAP_HEIGHT = SEKOLAH_MAP.height || 1000;
+        const locationIndicatorBadge = document.getElementById('locationIndicatorBadge');
+        if (locationIndicatorBadge) {
+            locationIndicatorBadge.innerHTML = `<i class="fas fa-map-pin text-indigo-400"></i> <span id="currentLocationNameText">${SEKOLAH_MAP.name}</span>`;
+        }
     }
 
     if (targetLocId === 3 && typeof initKelasSpawn === 'function') {
@@ -1029,6 +962,9 @@ function switchWorldLocation(targetLocId) {
         player.x = 240; player.y = 240;
     } else if (typeof initSekolahSpawn === 'function') {
         initSekolahSpawn(player);
+    } else if (typeof SEKOLAH_MAP !== 'undefined') {
+        player.x = SEKOLAH_MAP.spawnX;
+        player.y = SEKOLAH_MAP.spawnY;
     } else {
         player.x = 740; player.y = 880;
     }
@@ -1125,8 +1061,15 @@ function gameLoop() {
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+    // Hubungkan ke sekolah.js jika lokasi = 1 dan drawSekolahMap tersedia
     if (typeof drawMap === 'function') {
         drawMap(cameraX, cameraY, currentZoomScale);
+    } else if (currentWorldLocation === 1 && typeof drawSekolahMap === 'function') {
+        ctx.save();
+        ctx.scale(currentZoomScale, currentZoomScale);
+        ctx.translate(-cameraX, -cameraY);
+        drawSekolahMap(ctx);
+        ctx.restore();
     } else {
         ctx.fillStyle = '#15803d';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -1243,7 +1186,11 @@ function setupTouchAnalogStick() {
 // INTERAKSI BANGUNAN (AUTO-CLOSE 30 DETIK)
 // ==========================================
 window.triggerInteraction = async function() {
+    if (!nearbyBuilding && currentWorldLocation === 1 && typeof getNearbySekolahBuilding === 'function') {
+        nearbyBuilding = getNearbySekolahBuilding(player.x, player.y);
+    }
     if (!nearbyBuilding) return;
+
     if (typeof setKelasModalFullscreen === 'function') setKelasModalFullscreen(false);
     if (nearbyBuilding.customBusMenu && typeof openBusDestinationModal === 'function') { openBusDestinationModal(); return; }
     if (nearbyBuilding.customTamanAction && typeof openTamanModal === 'function') { openTamanModal(); return; }
@@ -1258,14 +1205,14 @@ window.triggerInteraction = async function() {
     const modalContent = document.getElementById('modalContent');
     const modalActions = document.getElementById('modalActions');
 
-    modalTitle.innerHTML = `${nearbyBuilding.icon} ${nearbyBuilding.dialogTitle}`;
-    modalContent.innerHTML = `<div class="flex flex-col items-center justify-center p-4"><img src="assets/loading.gif" alt="Loading..." class="w-8 h-8 mb-2" /><span class="text-xs text-slate-300">Memuat data ${nearbyBuilding.name}...</span></div>`;
+    modalTitle.innerHTML = `${nearbyBuilding.icon || '📍'} ${nearbyBuilding.dialogTitle || nearbyBuilding.label || nearbyBuilding.name}`;
+    modalContent.innerHTML = `<div class="flex flex-col items-center justify-center p-4"><img src="assets/loading.gif" alt="Loading..." class="w-8 h-8 mb-2" /><span class="text-xs text-slate-300">Memuat data ${nearbyBuilding.name || nearbyBuilding.label}...</span></div>`;
     modalActions.innerHTML = `<button type="button" onclick="closeModal()" class="px-5 py-2 bg-slate-700 hover:bg-slate-600 text-white font-bold rounded-xl text-xs transition">Tutup</button>`;
     document.getElementById('dialogModal').classList.remove('hidden');
     resetDialogAutoCloseTimer();
 
     if (!nearbyBuilding.sheetName) {
-        modalContent.innerText = nearbyBuilding.dialogText || "Tidak ada informasi.";
+        modalContent.innerText = nearbyBuilding.dialogText || nearbyBuilding.description || "Tidak ada informasi.";
         resetDialogAutoCloseTimer();
         return;
     }
@@ -1676,37 +1623,6 @@ window.saveCharacterEdits = function() {
 window.openOnlinePlayersModal = function() { document.getElementById('onlinePlayersModal').classList.remove('hidden'); };
 window.closeOnlinePlayersModal = function() { document.getElementById('onlinePlayersModal').classList.add('hidden'); };
 
-window.handleLogout = function() { 
-    isGameStarted = false; 
-    isLoggingInProgress = false;
-    equippedAccessory = "";
-    ownedAccessories = [];
-    sessionStorage.removeItem('activeUserSession');
-    sessionStorage.removeItem('savedPlayerPosition');
-    document.body.classList.remove('game-active');
-    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
-    if (typeof closeEditCharacterModal === 'function') closeEditCharacterModal();
-    if (typeof closeOnlinePlayersModal === 'function') closeOnlinePlayersModal();
-    if (typeof closeModal === 'function') closeModal();
-    if (typeof closeKickConfirmModal === 'function') closeKickConfirmModal();
-    if (typeof closeBuyConfirmModal === 'function') closeBuyConfirmModal();
-    if (myPlayerRef) { myPlayerRef.remove(); myPlayerRef = null; }
-    if (db) db.ref('lastActiveTime').set(Date.now());
-    if (chatRefQuery) { chatRefQuery.off(); chatRefQuery = null; }
-    if (idleTimer) clearTimeout(idleTimer);
-    if (dialogAutoCloseTimer) clearTimeout(dialogAutoCloseTimer);
-    if (uiAutoCloseTimer) clearTimeout(uiAutoCloseTimer);
-    window.activeChatBubbles = {};
-    const accOverlayLayer = document.getElementById('playerAccessoryOverlayLayer');
-    if (accOverlayLayer) accOverlayLayer.innerHTML = '';
-    if (typeof otherPlayersPetState !== 'undefined') {
-        Object.keys(otherPlayersPetState).forEach(k => delete otherPlayersPetState[k]);
-    }
-    loadSavedCredentials();
-    document.getElementById('gameContainer').classList.add('hidden'); 
-    document.getElementById('loginScreen').classList.remove('hidden'); 
-};
-
 window.closeModal = function() {
     if (dialogAutoCloseTimer) clearTimeout(dialogAutoCloseTimer);
     if (typeof setKelasModalFullscreen === 'function') setKelasModalFullscreen(false);
@@ -1715,7 +1631,6 @@ window.closeModal = function() {
 };
 
 window.addEventListener('DOMContentLoaded', async function() { 
-    loadSavedCredentials();
     const savedSessionRaw = sessionStorage.getItem('activeUserSession');
     if (savedSessionRaw) {
         try {

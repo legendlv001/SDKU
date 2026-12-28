@@ -34,7 +34,8 @@ const HALANG_DATA = {
     ],
     5: [
         { x: 60, y: 395, width: 149, height: 97 }, // Bis Sekolah (Pilih Tujuan)
-        { x: 32, y: 48, width: 190, height: 134 } // KebunKu
+        { x: 32, y: 48, width: 190, height: 134 }, // KebunKu
+        { x: 327, y: 49, width: 182, height: 153 } // Peternakan
     ]
 };
 

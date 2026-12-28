@@ -6,7 +6,7 @@
 const SAWAH_CONFIG = {
     "id": 5,
     "name": "Lokasi : Sawah",
-    "width": 1000,
+    "width": 1200,
     "height": 500,
     "themeColor": "#6b8e23",
     "busSpawnSide": "right",
@@ -42,6 +42,22 @@ const SAWAH_CONFIG = {
             "assetKey": "kebunku",
             "scriptFile": "kebun.js",
             "handlerFn": "KebunKu3D.start"
+        },
+        {
+            "id": "peternakan",
+            "name": "Peternakan",
+            "icon": "🦆",
+            "x": 327,
+            "y": 49,
+            "width": 182,
+            "height": 153,
+            "roofColor": "#d97706",
+            "dialogTitle": "Peternakan",
+            "dialogText": "Selamat datang di Peternakan!",
+            "actionLabel": "Lihat Peternakan",
+            "assetKey": "peternakan",
+            "scriptFile": "peternakan.js",
+            "handlerFn": "PeternakanBebek.start"
         }
     ]
 };
@@ -60,7 +76,7 @@ function initSawahSpawn(playerObj) {
 
 // Gambar background lokasi Lokasi : Sawah
 function drawSawahBackground(ctx, canvas, cameraX, cameraY, zoomScale) {
-    const mapW = (typeof MAP_WIDTH !== 'undefined') ? MAP_WIDTH : 1000;
+    const mapW = (typeof MAP_WIDTH !== 'undefined') ? MAP_WIDTH : 1200;
     const mapH = (typeof MAP_HEIGHT !== 'undefined') ? MAP_HEIGHT : 500;
     if (typeof assetsLoaded !== 'undefined' && assetsLoaded.sawah_bg && ASSETS.sawah_bg) {
         ctx.drawImage(ASSETS.sawah_bg, -cameraX, -cameraY, mapW, mapH);
@@ -94,6 +110,12 @@ function handleSawahInteraction(building) {
     if (building.id === 'kebunku') {
         if (typeof KebunKu3D.start === 'function') {
             KebunKu3D.start(building);
+            return true;
+        }
+    }
+    if (building.id === 'peternakan') {
+        if (typeof PeternakanBebek.start === 'function') {
+            PeternakanBebek.start(building);
             return true;
         }
     }
