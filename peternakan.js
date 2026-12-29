@@ -1,6 +1,7 @@
-// peternakan.js - Modul Mini-Game Peternakan Bebek Sawah Realistis (Terhubung ke Map)
+// peternakan.js - Modul Mini-Game Peternakan Bebek Sawah Realistis (Auto-Save localStorage)
 
 const PeternakanBebek = {
+    STORAGE_KEY: 'peternakan_bebek_save_v1',
     container: null,
     canvas: null,
     ctx: null,
@@ -13,6 +14,7 @@ const PeternakanBebek = {
     hiddenTapCount: 0,
     lastHiddenTapTime: 0,
     synth: null,
+    lastSaveTime: 0,
 
     // Harga Pasar
     PRICES: {
@@ -47,6 +49,55 @@ const PeternakanBebek = {
         };
     },
 
+    // =====================================================================
+    // SIMPAN & MUAT PROGRES (LOCALSTORAGE)
+    // =====================================================================
+    saveState() {
+        if (!this.state) return;
+        try {
+            const payload = {
+                money: this.state.money,
+                eggsCount: this.state.eggsCount,
+                feedBags: this.state.feedBags,
+                ducks: this.state.ducks,
+                eggsOnGround: this.state.eggsOnGround,
+                incubator: this.state.incubator,
+                adminMode: this.adminMode,
+                savedAt: Date.now()
+            };
+            localStorage.setItem(this.STORAGE_KEY, JSON.stringify(payload));
+        } catch (e) {
+            // Abaikan jika penyimpanan penuh atau diblokir browser
+        }
+    },
+
+    loadState() {
+        try {
+            const raw = localStorage.getItem(this.STORAGE_KEY);
+            if (!raw) return false;
+            const data = JSON.parse(raw);
+            if (!data || typeof data !== 'object') return false;
+
+            this.initState();
+            if (typeof data.money === 'number') this.state.money = data.money;
+            if (typeof data.eggsCount === 'number') this.state.eggsCount = data.eggsCount;
+            if (typeof data.feedBags === 'number') this.state.feedBags = data.feedBags;
+            if (Array.isArray(data.ducks)) this.state.ducks = data.ducks;
+            if (Array.isArray(data.eggsOnGround)) this.state.eggsOnGround = data.eggsOnGround;
+            if (data.incubator && typeof data.incubator === 'object') {
+                this.state.incubator = {
+                    hasEgg: !!data.incubator.hasEgg,
+                    startTime: data.incubator.startTime || null,
+                    durationMs: data.incubator.durationMs || (2 * 24 * 60 * 60 * 1000)
+                };
+            }
+            if (typeof data.adminMode === 'boolean') this.adminMode = data.adminMode;
+            return true;
+        } catch (e) {
+            return false;
+        }
+    },
+
     /**
      * Memulai Mini-Game Peternakan Bebek
      * Contoh pemanggilan: PeternakanBebek.start({ onExit: () => { ... } })
@@ -56,7 +107,8 @@ const PeternakanBebek = {
         this.onExit = options.onExit || null;
 
         if (!this.state) {
-            this.initState();
+            const loaded = this.loadState();
+            if (!loaded) this.initState();
         }
 
         this.buildUI();
@@ -68,14 +120,17 @@ const PeternakanBebek = {
             for (let i = 0; i < 4; i++) {
                 this.spawnDuck(undefined, undefined, true);
             }
+            this.saveState();
         }
         this.updateHUD();
 
         this._onPointerDown = (e) => this.handlePointerDown(e);
         this._onResize = () => this.resizeCanvas();
+        this._onBeforeUnload = () => this.saveState();
         this.canvas.addEventListener('mousedown', this._onPointerDown);
         this.canvas.addEventListener('touchstart', this._onPointerDown, { passive: true });
         window.addEventListener('resize', this._onResize);
+        window.addEventListener('beforeunload', this._onBeforeUnload);
 
         this.gameLoop();
     },
@@ -84,11 +139,13 @@ const PeternakanBebek = {
      * Menutup & membersihkan Mini-Game Peternakan Bebek
      */
     stop() {
+        this.saveState();
         if (this.animationId) {
             cancelAnimationFrame(this.animationId);
             this.animationId = null;
         }
         window.removeEventListener('resize', this._onResize);
+        window.removeEventListener('beforeunload', this._onBeforeUnload);
         if (this.canvas) {
             this.canvas.removeEventListener('mousedown', this._onPointerDown);
             this.canvas.removeEventListener('touchstart', this._onPointerDown);
@@ -333,9 +390,7 @@ const PeternakanBebek = {
             } else if (type === 'pop') {
                 this.synth.triggerAttackRelease('A4', '0.08', now);
             }
-        } catch (e) {
-            // Abaikan error audio jika browser membatasi autoplay
-        }
+        } catch (e) {}
     },
 
     toggleSound() {
@@ -423,6 +478,7 @@ const PeternakanBebek = {
         const val = this.container.querySelector('#pb-admin-code-input').value.trim();
         if (val === '55') {
             this.adminMode = true;
+            this.saveState();
             this.closeAdminModal();
             this.playSound('coin');
             this.showToast('⚡ Mode Admin Aktif! Bebek cepat besar & cepat bertelur.', 'success');
@@ -506,6 +562,7 @@ const PeternakanBebek = {
         if (this.state.money < this.PRICES.FEED) return this.showToast('Saldo tidak cukup untuk membeli pakan!', 'error');
         this.state.money -= this.PRICES.FEED;
         this.state.feedBags += 1;
+        this.saveState();
         this.playSound('coin');
         this.showToast('Berhasil membeli 1 kantong pakan (10 pelet)!', 'success');
         this.updateHUD();
@@ -517,6 +574,7 @@ const PeternakanBebek = {
             return this.openShopModal();
         }
         this.state.feedBags -= 1;
+        this.saveState();
         this.playSound('splash');
         this.addFloatingText(this.width / 2, this.height * 0.62, '-1 Kantong Pakan 🌾', '#fde047');
 
@@ -537,6 +595,7 @@ const PeternakanBebek = {
         if (this.state.ducks.length >= 25) return this.showToast('Sawah sudah penuh! Maksimal 25 bebek.', 'warning');
         this.state.money -= this.PRICES.BUY_DUCK;
         this.spawnDuck(undefined, undefined, false);
+        this.saveState();
         this.playSound('quack');
         this.addFloatingText(this.width / 2, this.height * 0.5, '+1 Anak Bebek 🐥', '#fde047');
         this.showToast('Berhasil membeli 1 anak bebek! Beri makan agar cepat dewasa.', 'success');
@@ -547,6 +606,7 @@ const PeternakanBebek = {
         if (this.state.ducks.length <= 1) return this.showToast('Sisakan minimal 1 bebek untuk diternakkan!', 'warning');
         const removed = this.state.ducks.pop();
         this.state.money += this.PRICES.SELL_DUCK;
+        this.saveState();
         this.playSound('coin');
         this.addFloatingText(removed.x, removed.y - 20, `+${this.formatRp(this.PRICES.SELL_DUCK)}`, '#fde047');
         this.showToast(`Berhasil menjual 1 bebek seharga ${this.formatRp(this.PRICES.SELL_DUCK)}`, 'success');
@@ -559,6 +619,7 @@ const PeternakanBebek = {
         const qty = this.state.eggsCount;
         this.state.eggsCount = 0;
         this.state.money += total;
+        this.saveState();
         this.playSound('coin');
         this.addFloatingText(this.width / 2, this.height * 0.55, `+${this.formatRp(total)}`, '#fde047');
         this.showToast(`Terjual ${qty} telur seharga ${this.formatRp(total)}!`, 'success');
@@ -620,6 +681,7 @@ const PeternakanBebek = {
             this.state.eggsCount -= 1;
             inc.hasEgg = true;
             inc.startTime = Date.now();
+            this.saveState();
             this.playSound('pop');
             this.showToast('1 telur dimasukkan ke inkubator! Akan menetas dalam 2 hari.', 'success');
             this.updateHUD();
@@ -629,6 +691,7 @@ const PeternakanBebek = {
                 inc.hasEgg = false;
                 inc.startTime = null;
                 this.spawnDuck(undefined, undefined, false);
+                this.saveState();
                 this.playSound('quack');
                 this.addFloatingText(this.width / 2, this.height * 0.5, 'Telur Menetas! 🐥', '#fde047');
                 this.showToast('Selamat! Telur menetas menjadi 1 anak bebek.', 'success');
@@ -677,6 +740,7 @@ const PeternakanBebek = {
             if (Math.hypot(x - egg.x, y - egg.y) < 32) {
                 this.state.eggsOnGround.splice(i, 1);
                 this.state.eggsCount++;
+                this.saveState();
                 this.playSound('pop');
                 this.addFloatingText(egg.x, egg.y - 15, '+1 Telur 🥚', '#6ee7b7');
                 this.updateHUD();
@@ -930,6 +994,7 @@ const PeternakanBebek = {
                     s.ducks.splice(i, 1);
                     this.addFloatingText(d.x, d.y - 20, 'Bebek Mati 💀', '#f43f5e');
                     this.showToast('Seekor bebek mati karena terlalu lama tidak diberi makan!', 'error');
+                    this.saveState();
                     this.updateHUD();
                     continue;
                 }
@@ -943,6 +1008,7 @@ const PeternakanBebek = {
                     d.isAdult = true; d.growthProgress = 100;
                     this.addFloatingText(d.x, d.y - 36, 'Dewasa! 🦆', '#fde047');
                     this.playSound('quack');
+                    this.saveState();
                 }
             }
 
@@ -974,6 +1040,7 @@ const PeternakanBebek = {
                                     this.playSound('quack');
                                 }
                             }
+                            this.saveState();
                         }
                     }
                 }
@@ -995,10 +1062,12 @@ const PeternakanBebek = {
                 if (d.isAdult && now - (d.lastAdminEggTime || 0) > 3000 && s.eggsOnGround.length < 25) {
                     s.eggsOnGround.push({ x: d.x, y: d.y + 8, phase: Math.random() * Math.PI * 2 });
                     d.lastAdminEggTime = now;
+                    this.saveState();
                 }
             } else if (d.isAdult && !d.isHungry && d.lastEggDate !== todayStr && s.eggsOnGround.length < 15) {
                 s.eggsOnGround.push({ x: d.x, y: d.y + 8, phase: Math.random() * Math.PI * 2 });
                 d.lastEggDate = todayStr;
+                this.saveState();
             }
         }
 
@@ -1020,6 +1089,12 @@ const PeternakanBebek = {
                 if (f.x < 0 || f.x > this.width) f.vx *= -1;
                 if (f.y < this.height * 0.42 || f.y > this.height * 0.92) f.vy *= -1;
             });
+        }
+
+        // Auto-save berkala setiap 5 detik
+        if (now - this.lastSaveTime > 5000) {
+            this.lastSaveTime = now;
+            this.saveState();
         }
 
         if (Math.random() < 0.08) this.updateHUD();
