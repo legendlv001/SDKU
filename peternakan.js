@@ -1,4 +1,5 @@
 // peternakan.js - Modul Mini-Game Peternakan Bebek Sawah Realistis (Auto-Save localStorage)
+// Update: Musik Latar & Efek Suara Web Audio API (tanpa Tone.js) + Drag & Throw Bebek
 
 const PeternakanBebek = {
     STORAGE_KEY: 'peternakan_bebek_save_v1',
@@ -13,8 +14,22 @@ const PeternakanBebek = {
     adminMode: false,
     hiddenTapCount: 0,
     lastHiddenTapTime: 0,
-    synth: null,
+    audioCtx: null,
+    bgmTimer: null,
+    bgmStep: 0,
     lastSaveTime: 0,
+
+    // State Drag & Lempar Bebek
+    dragState: {
+        duck: null,
+        offsetX: 0,
+        offsetY: 0,
+        lastX: 0,
+        lastY: 0,
+        vx: 0,
+        vy: 0,
+        lastTime: 0
+    },
 
     // Harga Pasar
     PRICES: {
@@ -44,7 +59,7 @@ const PeternakanBebek = {
             incubator: {
                 hasEgg: false,
                 startTime: null,
-                durationMs: 2 * 24 * 60 * 60 * 1000 // 2 hari real-time
+                durationMs: 1 * 24 * 60 * 60 * 1000 // 1 hari real-time
             }
         };
     },
@@ -59,7 +74,15 @@ const PeternakanBebek = {
                 money: this.state.money,
                 eggsCount: this.state.eggsCount,
                 feedBags: this.state.feedBags,
-                ducks: this.state.ducks,
+                ducks: this.state.ducks.map(d => ({
+                    ...d,
+                    isGrabbed: false,
+                    isThrown: false,
+                    z: 0,
+                    vz: 0,
+                    vx: 0,
+                    vy: 0
+                })),
                 eggsOnGround: this.state.eggsOnGround,
                 incubator: this.state.incubator,
                 adminMode: this.adminMode,
@@ -88,7 +111,7 @@ const PeternakanBebek = {
                 this.state.incubator = {
                     hasEgg: !!data.incubator.hasEgg,
                     startTime: data.incubator.startTime || null,
-                    durationMs: data.incubator.durationMs || (2 * 24 * 60 * 60 * 1000)
+                    durationMs: 1 * 24 * 60 * 60 * 1000
                 };
             }
             if (typeof data.adminMode === 'boolean') this.adminMode = data.adminMode;
@@ -125,10 +148,18 @@ const PeternakanBebek = {
         this.updateHUD();
 
         this._onPointerDown = (e) => this.handlePointerDown(e);
+        this._onPointerMove = (e) => this.handlePointerMove(e);
+        this._onPointerUp = (e) => this.handlePointerUp(e);
         this._onResize = () => this.resizeCanvas();
         this._onBeforeUnload = () => this.saveState();
+
         this.canvas.addEventListener('mousedown', this._onPointerDown);
-        this.canvas.addEventListener('touchstart', this._onPointerDown, { passive: true });
+        this.canvas.addEventListener('touchstart', this._onPointerDown, { passive: false });
+        window.addEventListener('mousemove', this._onPointerMove);
+        window.addEventListener('touchmove', this._onPointerMove, { passive: false });
+        window.addEventListener('mouseup', this._onPointerUp);
+        window.addEventListener('touchend', this._onPointerUp);
+        window.addEventListener('touchcancel', this._onPointerUp);
         window.addEventListener('resize', this._onResize);
         window.addEventListener('beforeunload', this._onBeforeUnload);
 
@@ -139,11 +170,17 @@ const PeternakanBebek = {
      * Menutup & membersihkan Mini-Game Peternakan Bebek
      */
     stop() {
+        this.stopBGM();
         this.saveState();
         if (this.animationId) {
             cancelAnimationFrame(this.animationId);
             this.animationId = null;
         }
+        window.removeEventListener('mousemove', this._onPointerMove);
+        window.removeEventListener('touchmove', this._onPointerMove);
+        window.removeEventListener('mouseup', this._onPointerUp);
+        window.removeEventListener('touchend', this._onPointerUp);
+        window.removeEventListener('touchcancel', this._onPointerUp);
         window.removeEventListener('resize', this._onResize);
         window.removeEventListener('beforeunload', this._onBeforeUnload);
         if (this.canvas) {
@@ -277,14 +314,14 @@ const PeternakanBebek = {
                     <button id="pb-btn-close-inc" style="position:absolute;top:10px;right:10px;width:28px;height:28px;border-radius:50%;background:rgba(255,255,255,0.12);border:none;color:#fff;font-weight:800;cursor:pointer;">✕</button>
                     <div style="font-size:34px;margin-bottom:2px;">🔥</div>
                     <h3 style="margin:0;font-size:16px;font-weight:800;color:#fcd34d;">Ruangan Inkubator</h3>
-                    <p style="margin:2px 0 14px 0;font-size:11px;color:#cbd5e1;">Kapasitas: 1 Telur • Waktu tetas: 2 Hari</p>
+                    <p style="margin:2px 0 14px 0;font-size:11px;color:#cbd5e1;">Kapasitas: 1 Telur • Waktu tetas: 1 Hari</p>
 
                     <div id="pb-incubator-slot" style="width:104px;height:104px;border-radius:16px;background:rgba(69,26,3,0.65);border:2px dashed rgba(251,191,36,0.55);display:flex;flex-direction:column;align-items:center;justify-content:center;margin-bottom:12px;">
                         <span id="pb-incubator-emoji" style="font-size:44px;opacity:0.4;">🥚</span>
                         <span id="pb-incubator-status" style="font-size:10px;font-weight:700;color:#fde68a;margin-top:4px;">Kosong</span>
                     </div>
 
-                    <div id="pb-incubator-timer" style="display:none;font-size:12px;font-family:monospace;font-weight:800;color:#6ee7b7;margin-bottom:12px;">Sisa: 48j 00m 00d</div>
+                    <div id="pb-incubator-timer" style="display:none;font-size:12px;font-family:monospace;font-weight:800;color:#6ee7b7;margin-bottom:12px;">Sisa: 24j 00m 00d</div>
 
                     <button id="pb-btn-incubator-action" class="pb-btn-action" style="width:100%;background:linear-gradient(180deg,#f59e0b,#b45309);border:1px solid rgba(252,211,77,0.5);color:#fff;border-radius:12px;padding:10px;font-size:13px;font-weight:800;">Masukkan 1 Telur</button>
                 </div>
@@ -357,12 +394,60 @@ const PeternakanBebek = {
     },
 
     // =====================================================================
-    // AUDIO & NOTIFIKASI
+    // AUDIO & MUSIK LATAR (WEB AUDIO API BAWAAN BROWSER - TANPA TONE.JS)
     // =====================================================================
     initAudio() {
-        if (!this.synth && typeof Tone !== 'undefined') {
-            this.synth = new Tone.PolySynth(Tone.Synth).toDestination();
-            this.synth.volume.value = -10;
+        try {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextClass) return;
+            if (!this.audioCtx) {
+                this.audioCtx = new AudioContextClass();
+            }
+            if (this.audioCtx.state === 'suspended') {
+                this.audioCtx.resume();
+            }
+            if (this.soundEnabled && !this.bgmTimer) {
+                this.startBGM();
+            }
+        } catch (e) {}
+    },
+
+    startBGM() {
+        if (this.bgmTimer || !this.soundEnabled || !this.audioCtx) return;
+        // Melodi pentatonik santai bernuansa pedesaan (Hz)
+        const melody = [
+            261.63, 329.63, 392.00, 329.63,
+            293.66, 392.00, 440.00, 392.00,
+            329.63, 440.00, 523.25, 440.00,
+            392.00, 329.63, 293.66, 0
+        ];
+        this.bgmTimer = setInterval(() => {
+            if (!this.soundEnabled || !this.audioCtx || this.audioCtx.state !== 'running') return;
+            const freq = melody[this.bgmStep % melody.length];
+            this.bgmStep++;
+            if (freq <= 0) return;
+
+            const now = this.audioCtx.currentTime;
+            const osc = this.audioCtx.createOscillator();
+            const gain = this.audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now);
+
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.045, now + 0.04);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+
+            osc.connect(gain);
+            gain.connect(this.audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.6);
+        }, 520);
+    },
+
+    stopBGM() {
+        if (this.bgmTimer) {
+            clearInterval(this.bgmTimer);
+            this.bgmTimer = null;
         }
     },
 
@@ -370,25 +455,61 @@ const PeternakanBebek = {
         if (!this.soundEnabled) return;
         try {
             this.initAudio();
-            if (!this.synth) return;
-            if (Tone.context.state !== 'running') {
-                Tone.context.resume();
-            }
-            const now = Tone.now();
+            if (!this.audioCtx) return;
+            const now = this.audioCtx.currentTime;
+
             if (type === 'quack') {
-                const quackSynth = new Tone.Synth({
-                    oscillator: { type: 'sawtooth' },
-                    envelope: { attack: 0.01, decay: 0.12, sustain: 0.05, release: 0.08 }
-                }).toDestination();
-                quackSynth.volume.value = -18;
-                quackSynth.triggerAttackRelease('E4', '0.1', now);
-                quackSynth.frequency.exponentialRampToValueAtTime(220, now + 0.12);
+                const osc = this.audioCtx.createOscillator();
+                const gain = this.audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(340, now);
+                osc.frequency.exponentialRampToValueAtTime(190, now + 0.14);
+
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(0.09, now + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+                osc.connect(gain);
+                gain.connect(this.audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.17);
             } else if (type === 'coin') {
-                this.synth.triggerAttackRelease(['C5', 'E5', 'G5'], '0.15', now);
+                [523.25, 659.25, 783.99].forEach((f, idx) => {
+                    const osc = this.audioCtx.createOscillator();
+                    const gain = this.audioCtx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(f, now + idx * 0.06);
+                    gain.gain.setValueAtTime(0.08, now + idx * 0.06);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.06 + 0.18);
+                    osc.connect(gain);
+                    gain.connect(this.audioCtx.destination);
+                    osc.start(now + idx * 0.06);
+                    osc.stop(now + idx * 0.06 + 0.19);
+                });
             } else if (type === 'splash') {
-                this.synth.triggerAttackRelease('G3', '0.08', now);
+                const osc = this.audioCtx.createOscillator();
+                const gain = this.audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(220, now);
+                osc.frequency.exponentialRampToValueAtTime(90, now + 0.12);
+                gain.gain.setValueAtTime(0.11, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+                osc.connect(gain);
+                gain.connect(this.audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.15);
             } else if (type === 'pop') {
-                this.synth.triggerAttackRelease('A4', '0.08', now);
+                const osc = this.audioCtx.createOscillator();
+                const gain = this.audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(420, now);
+                osc.frequency.exponentialRampToValueAtTime(640, now + 0.07);
+                gain.gain.setValueAtTime(0.08, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+                osc.connect(gain);
+                gain.connect(this.audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.1);
             }
         } catch (e) {}
     },
@@ -397,7 +518,13 @@ const PeternakanBebek = {
         this.soundEnabled = !this.soundEnabled;
         const btn = this.container?.querySelector('#pb-btn-sound');
         if (btn) btn.textContent = this.soundEnabled ? '🔊' : '🔇';
-        this.showToast(this.soundEnabled ? 'Suara diaktifkan' : 'Suara dimatikan', 'info');
+        if (this.soundEnabled) {
+            this.initAudio();
+            this.startBGM();
+        } else {
+            this.stopBGM();
+        }
+        this.showToast(this.soundEnabled ? 'Musik & suara diaktifkan' : 'Musik & suara dimatikan', 'info');
     },
 
     formatRp(num) {
@@ -543,7 +670,13 @@ const PeternakanBebek = {
             growthProgress: isAdult ? 100 : 0,
             lastEggDate: null,
             lastAdminEggTime: 0,
-            starveTime: 0
+            starveTime: 0,
+            isGrabbed: false,
+            isThrown: false,
+            z: 0,
+            vz: 0,
+            vx: 0,
+            vy: 0
         });
     },
 
@@ -551,6 +684,7 @@ const PeternakanBebek = {
     // AKSI PEMAIN (TOKO, PAKAN, INKUBATOR)
     // =====================================================================
     openShopModal() {
+        this.initAudio();
         this.container.querySelector('#pb-shop-modal').style.display = 'flex';
     },
 
@@ -569,6 +703,7 @@ const PeternakanBebek = {
     },
 
     feedDucks() {
+        this.initAudio();
         if (this.state.feedBags <= 0) {
             this.showToast('Stok pakan habis! Beli dulu di Toko.', 'warning');
             return this.openShopModal();
@@ -669,7 +804,7 @@ const PeternakanBebek = {
                 status.textContent = 'Mengerami...';
                 timer.style.display = 'block';
                 timer.textContent = 'Sisa: ' + this.formatRemainingTime(remaining);
-                btn.textContent = 'Sedang Dierami (2 Hari)';
+                btn.textContent = 'Sedang Dierami (1 Hari)';
             }
         }
     },
@@ -683,7 +818,7 @@ const PeternakanBebek = {
             inc.startTime = Date.now();
             this.saveState();
             this.playSound('pop');
-            this.showToast('1 telur dimasukkan ke inkubator! Akan menetas dalam 2 hari.', 'success');
+            this.showToast('1 telur dimasukkan ke inkubator! Akan menetas dalam 1 hari.', 'success');
             this.updateHUD();
         } else {
             if (Date.now() - inc.startTime >= inc.durationMs) {
@@ -698,7 +833,7 @@ const PeternakanBebek = {
                 this.closeIncubatorModal();
                 this.updateHUD();
             } else {
-                this.showToast('Telur belum siap menetas. Tunggu sampai 2 hari!', 'info');
+                this.showToast('Telur belum siap menetas. Tunggu sampai 1 hari!', 'info');
             }
         }
     },
@@ -721,20 +856,29 @@ const PeternakanBebek = {
         return { x: this.width - 85, y: this.height * 0.56 - 24 };
     },
 
-    handlePointerDown(e) {
+    // =====================================================================
+    // INTERAKSI SENTUH / MOUSE (DRAG, PINDAH & LEMPAR BEBEK)
+    // =====================================================================
+    getPointerPos(e) {
         const rect = this.canvas.getBoundingClientRect();
-        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-        const x = clientX - rect.left;
-        const y = clientY - rect.top;
+        const pt = (e.touches && e.touches.length > 0) ? e.touches[0] :
+                   (e.changedTouches && e.changedTouches.length > 0) ? e.changedTouches[0] : e;
+        return {
+            x: pt.clientX - rect.left,
+            y: pt.clientY - rect.top
+        };
+    },
 
+    handlePointerDown(e) {
         this.initAudio();
+        const { x, y } = this.getPointerPos(e);
 
         const incPos = this.getIncubatorPos();
         if (Math.hypot(x - incPos.x, y - incPos.y) < 48) {
             return this.openIncubatorModal();
         }
 
+        // Ambil telur jika ditekan
         for (let i = this.state.eggsOnGround.length - 1; i >= 0; i--) {
             const egg = this.state.eggsOnGround[i];
             if (Math.hypot(x - egg.x, y - egg.y) < 32) {
@@ -748,12 +892,29 @@ const PeternakanBebek = {
             }
         }
 
-        for (let d of this.state.ducks) {
-            if (Math.hypot(x - d.x, y - d.y) < 34) {
+        // Cek apakah menekan bebek (mulai dari bebek paling depan/bawah)
+        for (let i = this.state.ducks.length - 1; i >= 0; i--) {
+            const d = this.state.ducks[i];
+            if (Math.hypot(x - d.x, y - (d.y - (d.z || 0))) < 38) {
+                if (e.cancelable) e.preventDefault();
+                d.isGrabbed = true;
+                d.isThrown = false;
+                d.z = 22; // Terangkat sedikit ke udara
+                d.vx = 0;
+                d.vy = 0;
+                d.vz = 0;
+
+                this.dragState.duck = d;
+                this.dragState.offsetX = d.x - x;
+                this.dragState.offsetY = d.y - y;
+                this.dragState.lastX = x;
+                this.dragState.lastY = y;
+                this.dragState.vx = 0;
+                this.dragState.vy = 0;
+                this.dragState.lastTime = Date.now();
+
                 this.playSound('quack');
-                d.targetX = d.x + (Math.random() - 0.5) * 140;
-                d.targetY = Math.max(this.height * 0.58, Math.min(this.height * 0.82, d.y + (Math.random() - 0.5) * 50));
-                this.state.ripples.push({ x: d.x, y: d.y + 8, radius: 4, maxRadius: 34, alpha: 0.8 });
+                this.state.ripples.push({ x: d.x, y: d.y + 8, radius: 4, maxRadius: 28, alpha: 0.7 });
                 return;
             }
         }
@@ -761,6 +922,58 @@ const PeternakanBebek = {
         if (y > this.height * 0.54 && y < this.height * 0.88) {
             this.state.ripples.push({ x, y, radius: 2, maxRadius: 36, alpha: 0.75 });
             this.playSound('splash');
+        }
+    },
+
+    handlePointerMove(e) {
+        const ds = this.dragState;
+        if (!ds.duck) return;
+        if (e.cancelable) e.preventDefault();
+
+        const { x, y } = this.getPointerPos(e);
+        const now = Date.now();
+        const dt = Math.max(8, now - ds.lastTime);
+
+        const rawVx = ((x - ds.lastX) / dt) * 16;
+        const rawVy = ((y - ds.lastY) / dt) * 16;
+        ds.vx = ds.vx * 0.5 + rawVx * 0.5;
+        ds.vy = ds.vy * 0.5 + rawVy * 0.5;
+        if (Math.abs(rawVx) > 0.5) {
+            ds.duck.facing = rawVx >= 0 ? 1 : -1;
+        }
+
+        ds.duck.x = Math.max(24, Math.min(this.width - 24, x + ds.offsetX));
+        ds.duck.y = Math.max(this.height * 0.50, Math.min(this.height * 0.86, y + ds.offsetY));
+        ds.duck.targetX = ds.duck.x;
+        ds.duck.targetY = ds.duck.y;
+
+        ds.lastX = x;
+        ds.lastY = y;
+        ds.lastTime = now;
+    },
+
+    handlePointerUp() {
+        const ds = this.dragState;
+        if (!ds.duck) return;
+
+        const d = ds.duck;
+        d.isGrabbed = false;
+        ds.duck = null;
+
+        // Batasi kekuatan lempar agar tidak terlalu ekstrem
+        const speed = Math.hypot(ds.vx, ds.vy);
+        if (speed > 2.2) {
+            d.isThrown = true;
+            d.vx = Math.max(-20, Math.min(20, ds.vx * 1.15));
+            d.vy = Math.max(-14, Math.min(14, ds.vy * 0.85));
+            d.vz = Math.min(9.5, 3.8 + speed * 0.3);
+            this.playSound('quack');
+        } else {
+            // Dilepas pelan -> langsung jatuh lembut ke air
+            d.isThrown = true;
+            d.vx = 0;
+            d.vy = 0;
+            d.vz = 1.5;
         }
     },
 
@@ -892,14 +1105,27 @@ const PeternakanBebek = {
 
     drawDuck(d) {
         const ctx = this.ctx, now = Date.now() / 1000;
-        const bob = Math.sin(now * 3.5 + d.bobPhase) * 2.2;
-        const scale = d.isAdult ? 1 : 0.65;
+        const z = d.z || 0;
+        const bob = (d.isGrabbed || d.isThrown) ? 0 : Math.sin(now * 3.5 + d.bobPhase) * 2.2;
+        const baseScale = d.isAdult ? 1 : 0.65;
+        const liftScale = d.isGrabbed ? 1.14 : (d.isThrown ? 1.06 : 1);
+        const scale = baseScale * liftScale;
 
+        // Bayangan tetap di permukaan air (mengecil saat bebek terangkat tinggi)
         ctx.save();
-        ctx.translate(d.x, d.y + bob);
+        ctx.translate(d.x, d.y + 12);
+        const shadowRatio = Math.max(0.45, 1 - z / 90);
+        ctx.fillStyle = `rgba(0,0,0,${(0.24 * shadowRatio).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 20 * baseScale * shadowRatio, 6 * baseScale * shadowRatio, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Badan bebek (terangkat setinggi z)
+        ctx.save();
+        ctx.translate(d.x, d.y + bob - z);
         ctx.scale(d.facing * scale, scale);
 
-        ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath(); ctx.ellipse(0, 12, 20, 6, 0, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = d.isAdult ? '#f8fafc' : '#fde047';
         ctx.strokeStyle = d.isAdult ? '#cbd5e1' : '#eab308';
         ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(-2, 4, 17, 10, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -910,9 +1136,9 @@ const PeternakanBebek = {
         ctx.fillStyle = '#f97316'; ctx.beginPath(); ctx.ellipse(21, -6, 5.5, 2.5, 0.1, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
 
-        if (d.isHungry) {
+        if (d.isHungry && !d.isGrabbed && !d.isThrown) {
             const floatY = Math.sin(now * 5 + d.bobPhase) * 3;
-            ctx.save(); ctx.translate(d.x, d.y - 28 * scale + floatY);
+            ctx.save(); ctx.translate(d.x, d.y - 28 * baseScale + floatY);
             ctx.fillStyle = 'rgba(220,38,38,0.92)'; ctx.beginPath(); ctx.roundRect(-26, -12, 52, 18, 9); ctx.fill();
             ctx.font = 'bold 9.5px Inter, sans-serif'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
             ctx.fillText('🌾 Lapar', 0, 0.5); ctx.restore();
@@ -982,9 +1208,45 @@ const PeternakanBebek = {
         const now = Date.now(), timeInfo = this.getCurrentTimeInfo();
         const hungerDecay = this.adminMode ? 0 : 0.012;
         const s = this.state;
+        const pondTop = this.height * 0.58;
+        const pondBottom = this.height * 0.82;
 
         for (let i = s.ducks.length - 1; i >= 0; i--) {
             const d = s.ducks[i];
+
+            // Jika sedang diangkat pemain, lewati pergerakan AI
+            if (d.isGrabbed) continue;
+
+            // Jika sedang dilempar di udara -> jalankan fisika lempar & gravitasi
+            if (d.isThrown) {
+                d.x += d.vx;
+                d.y += d.vy;
+                d.z = (d.z || 0) + (d.vz || 0);
+                d.vz = (d.vz || 0) - 0.55; // Gravitasi
+
+                // Pantulkan dari batas layar kiri/kanan
+                if (d.x < 28) { d.x = 28; d.vx *= -0.6; d.facing = 1; }
+                if (d.x > this.width - 28) { d.x = this.width - 28; d.vx *= -0.6; d.facing = -1; }
+                if (d.y < pondTop) { d.y = pondTop; d.vy *= -0.5; }
+                if (d.y > pondBottom) { d.y = pondBottom; d.vy *= -0.5; }
+
+                // Mendarat di air
+                if (d.z <= 0) {
+                    d.z = 0;
+                    d.vz = 0;
+                    d.vx = 0;
+                    d.vy = 0;
+                    d.isThrown = false;
+                    d.targetX = d.x;
+                    d.targetY = d.y;
+                    d.nextMoveTime = now + 1200 + Math.random() * 1500;
+                    s.ripples.push({ x: d.x, y: d.y + 8, radius: 6, maxRadius: 44, alpha: 0.9 });
+                    this.playSound('splash');
+                    this.saveState();
+                }
+                continue;
+            }
+
             d.hunger = Math.max(0, d.hunger - hungerDecay);
             if (d.hunger < 45) d.isHungry = true;
 
@@ -1122,7 +1384,7 @@ const PeternakanBebek = {
         });
 
         this.drawEggs();
-        this.state.ducks.sort((a, b) => a.y - b.y);
+        this.state.ducks.sort((a, b) => (a.y + (a.isGrabbed ? 500 : 0)) - (b.y + (b.isGrabbed ? 500 : 0)));
         this.state.ducks.forEach(d => this.drawDuck(d));
 
         if (timeInfo.isNight) {

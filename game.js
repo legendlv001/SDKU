@@ -1,5 +1,5 @@
 // ==========================================
-// game.js - Utama (Sudah Terhubung ke index.html, login.js & sekolah.js)
+// game.js - Utama (Sudah Terhubung ke index.html, login.js, sekolah.js & npc.js)
 // ==========================================
 // LINK GOOGLE APPS SCRIPT
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbztvCaoz9VoBwjNPUjzf_k_CMbqy9ICOhjT45WLKzmmUIw4aTIEiOaIm00mT-ylgn9o/exec";
@@ -19,7 +19,7 @@ const firebaseConfig = {
   authDomain: "sd-ku-fa156.firebaseapp.com",
   databaseURL: "https://sd-ku-fa156-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "sd-ku-fa156",
-  storageBucket: "sd-ku-fa156.firebasedatabase.app",
+  storageBucket: "sd-ku-fa156.firebaseapp.com",
   messagingSenderId: "504435998356",
   appId: "1:504435998356:web:ea0bd8ce43a4dba0913e81"
 };
@@ -28,6 +28,7 @@ let db = null;
 let myPlayerRef = null;
 let chatRefQuery = null;
 window.otherPlayers = {};
+window.myActiveNpc = "";
 
 if (typeof firebase !== 'undefined' && !firebase.apps.length) {
     firebase.initializeApp(firebaseConfig);
@@ -87,6 +88,7 @@ window.cleanupOnLogout = function() {
     isGameStarted = false; 
     equippedAccessory = "";
     ownedAccessories = [];
+    window.myActiveNpc = "";
     sessionStorage.removeItem('activeUserSession');
     sessionStorage.removeItem('savedPlayerPosition');
     try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
@@ -836,6 +838,7 @@ function updateMyPositionToFirebase() {
         direction: player.direction,
         location: currentWorldLocation,
         role: playerRole,
+        talkingToNpc: window.myActiveNpc || "",
         lastUpdated: Date.now()
     });
 }
@@ -883,7 +886,11 @@ function startGameSession(matchedUser, savedPosition = null, isResume = false) {
     document.getElementById('gameContainer').classList.remove('hidden');
     document.getElementById('charNameDisplay').innerText = playerCustomName;
     document.getElementById('charRoleDisplay').innerText = playerRole;
-    document.getElementById('avatarBadge').innerText = (selectedGender === 'admin') ? '👑' : ((selectedGender === 'female') ? '🧕' : '👦');
+    const avatarEmojiMap = {
+        admin: '👑', female: '🧕', male: '👦',
+        npc_paman: '🧹', npc_warung: '🧕', npc_pentol: '🍢', npc_ustad: '🕌'
+    };
+    document.getElementById('avatarBadge').innerText = avatarEmojiMap[selectedGender] || '👦';
 
     const targetLoc = (savedPosition && savedPosition.location) ? savedPosition.location : 1;
     switchWorldLocation(targetLoc);
@@ -914,6 +921,7 @@ function startGameSession(matchedUser, savedPosition = null, isResume = false) {
 
 function switchWorldLocation(targetLocId) {
     currentWorldLocation = targetLocId;
+    window.myActiveNpc = "";
 
     if (typeof MAP_CONFIGS !== 'undefined') {
         if (!MAP_CONFIGS[5] && typeof SAWAH_CONFIG !== 'undefined') {
@@ -979,7 +987,10 @@ let isCanvasListenerAdded = false;
 function setupGameEvents() {
     window.addEventListener('keydown', (e) => {
         if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) return;
-        if (e.code === 'Space' || e.key === ' ') { e.preventDefault(); if (nearbyBuilding) triggerInteraction(); }
+        if (e.code === 'Space' || e.key === ' ') {
+            e.preventDefault();
+            if (nearbyBuilding || (typeof nearbyNpc !== 'undefined' && nearbyNpc)) triggerInteraction();
+        }
         else if (keys.hasOwnProperty(e.key)) { keys[e.key] = true; player.isMovingToTarget = false; }
     });
     window.addEventListener('keyup', (e) => { if (keys.hasOwnProperty(e.key)) keys[e.key] = false; });
@@ -1044,6 +1055,17 @@ function gameLoop() {
 
     updateGame();
 
+    // Update NPC & deteksi jarak interaksi NPC
+    if (typeof updateNPCs === 'function') updateNPCs();
+    if (typeof getNearbyNpc === 'function') {
+        const nearNpc = getNearbyNpc(player.x, player.y);
+        const actionBtn = document.getElementById('btnInteract');
+        if (actionBtn) {
+            if (nearNpc || nearbyBuilding) actionBtn.classList.add('btn-action-highlight');
+            else actionBtn.classList.remove('btn-action-highlight');
+        }
+    }
+
     if (typeof isCollidingWithMap === 'function') {
         const nextX = player.x, nextY = player.y;
         if (isCollidingWithMap(nextX, prevY)) { player.x = prevX; player.isMovingToTarget = false; }
@@ -1103,11 +1125,26 @@ function gameLoop() {
                 pData.costume || ""
             );
             ctx.restore();
+
+            if (pData.talkingToNpc) {
+                ctx.save();
+                ctx.scale(currentZoomScale, currentZoomScale);
+                ctx.font = 'bold 11px Fredoka, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = '#fde047';
+                ctx.fillText(`💬 Ngobrol dgn ${pData.talkingToNpc}`, pData.x - cameraX, pData.y - cameraY - player.height / 2 - 22);
+                ctx.restore();
+            }
         });
     }
 
     if (typeof trees !== 'undefined' && typeof drawTree === 'function') {
         trees.forEach(tree => { if (tree.y <= player.y) drawTree(tree, cameraX, cameraY, currentZoomScale); });
+    }
+
+    // Gambar NPC
+    if (typeof drawNPCs === 'function') {
+        drawNPCs(ctx, cameraX, cameraY, currentZoomScale);
     }
 
     if (typeof drawMyPlayerPet === 'function') {
@@ -1183,9 +1220,18 @@ function setupTouchAnalogStick() {
 }
 
 // ==========================================
-// INTERAKSI BANGUNAN (AUTO-CLOSE 30 DETIK)
+// INTERAKSI NPC & BANGUNAN (AUTO-CLOSE 30 DETIK)
 // ==========================================
 window.triggerInteraction = async function() {
+    // Prioritaskan interaksi NPC jika berada di dekat NPC
+    if (typeof getNearbyNpc === 'function') {
+        const nearNpc = getNearbyNpc(player.x, player.y);
+        if (nearNpc && typeof triggerNpcInteraction === 'function') {
+            triggerNpcInteraction(nearNpc);
+            return;
+        }
+    }
+
     if (!nearbyBuilding && currentWorldLocation === 1 && typeof getNearbySekolahBuilding === 'function') {
         nearbyBuilding = getNearbySekolahBuilding(player.x, player.y);
     }
@@ -1564,29 +1610,45 @@ window.selectModalGender = function(g) {
     const optF = document.getElementById('selectOptionFemale');
     const optM = document.getElementById('selectOptionMale');
     const optA = document.getElementById('selectOptionAdmin');
+    const optPaman = document.getElementById('selectOptionPaman');
+    const optWarung = document.getElementById('selectOptionWarung');
+    const optPentol = document.getElementById('selectOptionPentol');
+    const optUstad = document.getElementById('selectOptionUstad');
     const grid = document.getElementById('genderChoiceGrid');
 
     const isAccountTypeA = (currentUserAccount && (currentUserAccount.gender || '').toUpperCase().trim() === 'A');
+    const adminOnlyOpts = [optA, optPaman, optWarung, optPentol, optUstad];
 
-    if (optA && grid) {
+    if (grid) {
         if (isAccountTypeA) {
-            optA.classList.remove('hidden');
+            adminOnlyOpts.forEach(el => { if (el) el.classList.remove('hidden'); });
             grid.classList.remove('grid-cols-2');
             grid.classList.add('grid-cols-3');
         } else {
-            optA.classList.add('hidden');
+            adminOnlyOpts.forEach(el => { if (el) el.classList.add('hidden'); });
             grid.classList.remove('grid-cols-3');
             grid.classList.add('grid-cols-2');
         }
     }
 
-    [optF, optM, optA].forEach(el => {
+    const allOpts = [optF, optM, ...adminOnlyOpts];
+    allOpts.forEach(el => {
         if (!el) return;
         el.classList.remove('border-yellow-400', 'bg-slate-700');
         el.classList.add('border-transparent');
     });
 
-    const activeEl = (g === 'female') ? optF : ((g === 'admin') ? optA : optM);
+    const mapOpt = {
+        female: optF,
+        male: optM,
+        admin: optA,
+        npc_paman: optPaman,
+        npc_warung: optWarung,
+        npc_pentol: optPentol,
+        npc_ustad: optUstad
+    };
+
+    const activeEl = mapOpt[g] || optM;
     if (activeEl) {
         activeEl.classList.add('border-yellow-400', 'bg-slate-700');
         activeEl.classList.remove('border-transparent');
@@ -1615,7 +1677,11 @@ window.saveCharacterEdits = function() {
     }
 
     document.getElementById('charNameDisplay').innerText = playerCustomName;
-    document.getElementById('avatarBadge').innerText = (selectedGender === 'admin') ? '👑' : ((selectedGender === 'female') ? '🧕' : '👦');
+    const avatarEmojiMap = {
+        admin: '👑', female: '🧕', male: '👦',
+        npc_paman: '🧹', npc_warung: '🧕', npc_pentol: '🍢', npc_ustad: '🕌'
+    };
+    document.getElementById('avatarBadge').innerText = avatarEmojiMap[selectedGender] || '👦';
     closeEditCharacterModal();
     updateMyPositionToFirebase();
 };
@@ -1624,6 +1690,7 @@ window.openOnlinePlayersModal = function() { document.getElementById('onlinePlay
 window.closeOnlinePlayersModal = function() { document.getElementById('onlinePlayersModal').classList.add('hidden'); };
 
 window.closeModal = function() {
+    window.myActiveNpc = "";
     if (dialogAutoCloseTimer) clearTimeout(dialogAutoCloseTimer);
     if (typeof setKelasModalFullscreen === 'function') setKelasModalFullscreen(false);
     const modal = document.getElementById('dialogModal');

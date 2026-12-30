@@ -95,6 +95,69 @@ function enforceGunungBuildings() {
 }
 
 // ==========================================
+// DATA KUNANG-KUNANG GUNUNG (BERCAHAYA MENGIKUTI POSISI)
+// ==========================================
+const GUNUNG_FIREFLIES = Array.from({ length: 22 }, () => ({
+    x: Math.random() * 2000,
+    y: Math.random() * 1200,
+    vx: (Math.random() - 0.5) * 0.65,
+    vy: (Math.random() - 0.5) * 0.65,
+    phase: Math.random() * Math.PI * 2,
+    speed: 0.03 + Math.random() * 0.035,
+    size: 2.2 + Math.random() * 1.6
+}));
+
+function updateGunungFireflies(mapW, mapH) {
+    GUNUNG_FIREFLIES.forEach((f) => {
+        // Sedikit belokan acak agar gerakan melayang lebih alami
+        f.vx += (Math.random() - 0.5) * 0.04;
+        f.vy += (Math.random() - 0.5) * 0.04;
+
+        // Batasi kecepatan agar tetap tenang
+        const maxSpeed = 0.85;
+        const spd = Math.hypot(f.vx, f.vy);
+        if (spd > maxSpeed) {
+            f.vx = (f.vx / spd) * maxSpeed;
+            f.vy = (f.vy / spd) * maxSpeed;
+        }
+
+        f.x += f.vx;
+        f.y += f.vy;
+        f.phase += f.speed;
+
+        // Pantulkan pelan jika menyentuh tepi map
+        if (f.x < 30 || f.x > mapW - 30) f.vx *= -1;
+        if (f.y < 30 || f.y > mapH - 30) f.vy *= -1;
+    });
+}
+
+function drawGunungFireflies(ctx, cameraX, cameraY) {
+    GUNUNG_FIREFLIES.forEach((f) => {
+        const px = f.x - cameraX;
+        const py = f.y - cameraY;
+        const pulse = 0.5 + 0.5 * Math.sin(f.phase);
+        const alpha = 0.35 + 0.65 * pulse;
+
+        // Pendaran cahaya hangat kunang-kunang
+        const glowRadius = f.size * (5 + pulse * 2.5);
+        const grad = ctx.createRadialGradient(px, py, 0, px, py, glowRadius);
+        grad.addColorStop(0, `rgba(255, 255, 160, ${(alpha * 0.85).toFixed(2)})`);
+        grad.addColorStop(0.45, `rgba(200, 255, 90, ${(alpha * 0.35).toFixed(2)})`);
+        grad.addColorStop(1, 'rgba(180, 255, 60, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(px, py, glowRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Titik inti tubuh kunang-kunang
+        ctx.fillStyle = `rgba(255, 255, 225, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(px, py, f.size * 0.65, 0, Math.PI * 2);
+        ctx.fill();
+    });
+}
+
+// ==========================================
 // 1. SPAWN, POHON PINUS & BACKGROUND GUNUNG
 // ==========================================
 function initGunungSpawn(playerObj) {
@@ -288,6 +351,13 @@ function drawGunungNightLighting(ctx, canvas, cameraX, cameraY, zoomScale, timeS
     const fireY = CAMPFIRE_POS.y - cameraY;
     const flicker = Math.sin(timeSec * 10) * 14 + Math.cos(timeSec * 17) * 8;
 
+    const bus = GUNUNG_CONFIG.buildings.find(b => b.id === 'bis') || { x: 80, y: 160, width: 160, height: 100 };
+    const busX = bus.x + bus.width / 2 - cameraX;
+    const busY = bus.y + bus.height / 2 - cameraY;
+    const busFrontX = bus.x + bus.width - cameraX - 4;
+    const busBackX = bus.x - cameraX + 4;
+    const busLightY = bus.y + bus.height * 0.56 - cameraY;
+
     const nightCanvas = document.createElement('canvas');
     nightCanvas.width = Math.max(1, Math.ceil(viewW));
     nightCanvas.height = Math.max(1, Math.ceil(viewH));
@@ -296,7 +366,10 @@ function drawGunungNightLighting(ctx, canvas, cameraX, cameraY, zoomScale, timeS
     nCtx.fillStyle = 'rgba(2, 6, 23, 0.72)';
     nCtx.fillRect(0, 0, viewW, viewH);
 
+    // Lubangi kegelapan untuk cahaya api unggun, bis, dan setiap kunang-kunang
     nCtx.globalCompositeOperation = 'destination-out';
+
+    // 1. Lubang cahaya Api Unggun
     const lightRadius = 330 + flicker;
     const fireHole = nCtx.createRadialGradient(fireX, fireY, 45, fireX, fireY, lightRadius);
     fireHole.addColorStop(0, 'rgba(0, 0, 0, 1)');
@@ -307,19 +380,62 @@ function drawGunungNightLighting(ctx, canvas, cameraX, cameraY, zoomScale, timeS
     nCtx.arc(fireX, fireY, lightRadius, 0, Math.PI * 2);
     nCtx.fill();
 
-    const busX = 160 - cameraX;
-    const busY = 210 - cameraY;
+    // 2. Lubang cahaya sekitar Bis Sekolah
     const busHole = nCtx.createRadialGradient(busX, busY, 20, busX, busY, 150);
-    busHole.addColorStop(0, 'rgba(0, 0, 0, 0.65)');
+    busHole.addColorStop(0, 'rgba(0, 0, 0, 0.75)');
     busHole.addColorStop(1, 'rgba(0, 0, 0, 0)');
     nCtx.fillStyle = busHole;
     nCtx.beginPath();
     nCtx.arc(busX, busY, 150, 0, Math.PI * 2);
     nCtx.fill();
 
+    // 3. Lubang cahaya Lampu Depan Bis (sorot kanan)
+    const frontBeamLen = 210;
+    const frontHole = nCtx.createLinearGradient(busFrontX, busLightY, busFrontX + frontBeamLen, busLightY);
+    frontHole.addColorStop(0, 'rgba(0, 0, 0, 0.95)');
+    frontHole.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    nCtx.fillStyle = frontHole;
+    nCtx.beginPath();
+    nCtx.moveTo(busFrontX, busLightY - 16);
+    nCtx.lineTo(busFrontX + frontBeamLen, busLightY - 68);
+    nCtx.lineTo(busFrontX + frontBeamLen, busLightY + 68);
+    nCtx.lineTo(busFrontX, busLightY + 16);
+    nCtx.closePath();
+    nCtx.fill();
+
+    // 4. Lubang cahaya Lampu Belakang Bis (sorot merah ke kiri)
+    const backBeamLen = 110;
+    const backHole = nCtx.createLinearGradient(busBackX, busLightY, busBackX - backBeamLen, busLightY);
+    backHole.addColorStop(0, 'rgba(0, 0, 0, 0.75)');
+    backHole.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    nCtx.fillStyle = backHole;
+    nCtx.beginPath();
+    nCtx.moveTo(busBackX, busLightY - 16);
+    nCtx.lineTo(busBackX - backBeamLen, busLightY - 46);
+    nCtx.lineTo(busBackX - backBeamLen, busLightY + 46);
+    nCtx.lineTo(busBackX, busLightY + 16);
+    nCtx.closePath();
+    nCtx.fill();
+
+    // 5. Lubang cahaya mengikuti setiap Kunang-kunang
+    GUNUNG_FIREFLIES.forEach((f) => {
+        const fx = f.x - cameraX;
+        const fy = f.y - cameraY;
+        const pulse = 0.5 + 0.5 * Math.sin(f.phase);
+        const holeR = 32 + pulse * 18;
+        const ffHole = nCtx.createRadialGradient(fx, fy, 0, fx, fy, holeR);
+        ffHole.addColorStop(0, `rgba(0, 0, 0, ${(0.55 + pulse * 0.4).toFixed(2)})`);
+        ffHole.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        nCtx.fillStyle = ffHole;
+        nCtx.beginPath();
+        nCtx.arc(fx, fy, holeR, 0, Math.PI * 2);
+        nCtx.fill();
+    });
+
     nCtx.globalCompositeOperation = 'source-over';
     ctx.drawImage(nightCanvas, 0, 0, viewW, viewH);
 
+    // Pendaran warna hangat Api Unggun
     const warmGlow = ctx.createRadialGradient(fireX, fireY, 10, fireX, fireY, 290 + flicker);
     warmGlow.addColorStop(0, 'rgba(251, 146, 60, 0.24)');
     warmGlow.addColorStop(0.5, 'rgba(234, 88, 12, 0.10)');
@@ -327,6 +443,34 @@ function drawGunungNightLighting(ctx, canvas, cameraX, cameraY, zoomScale, timeS
     ctx.fillStyle = warmGlow;
     ctx.beginPath();
     ctx.arc(fireX, fireY, 300 + flicker, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Warna Sorot Lampu Depan Bis (kuning terang hangat)
+    const frontBeamGrad = ctx.createLinearGradient(busFrontX, busLightY, busFrontX + frontBeamLen, busLightY);
+    frontBeamGrad.addColorStop(0, 'rgba(255, 245, 175, 0.52)');
+    frontBeamGrad.addColorStop(0.5, 'rgba(255, 235, 140, 0.20)');
+    frontBeamGrad.addColorStop(1, 'rgba(255, 235, 140, 0)');
+    ctx.fillStyle = frontBeamGrad;
+    ctx.beginPath();
+    ctx.moveTo(busFrontX, busLightY - 16);
+    ctx.lineTo(busFrontX + frontBeamLen, busLightY - 68);
+    ctx.lineTo(busFrontX + frontBeamLen, busLightY + 68);
+    ctx.lineTo(busFrontX, busLightY + 16);
+    ctx.closePath();
+    ctx.fill();
+
+    // Warna Sorot Lampu Belakang Bis (merah lembut)
+    const backBeamGrad = ctx.createLinearGradient(busBackX, busLightY, busBackX - backBeamLen, busLightY);
+    backBeamGrad.addColorStop(0, 'rgba(239, 68, 68, 0.48)');
+    backBeamGrad.addColorStop(0.5, 'rgba(220, 38, 38, 0.18)');
+    backBeamGrad.addColorStop(1, 'rgba(220, 38, 38, 0)');
+    ctx.fillStyle = backBeamGrad;
+    ctx.beginPath();
+    ctx.moveTo(busBackX, busLightY - 16);
+    ctx.lineTo(busBackX - backBeamLen, busLightY - 46);
+    ctx.lineTo(busBackX - backBeamLen, busLightY + 46);
+    ctx.lineTo(busBackX, busLightY + 16);
+    ctx.closePath();
     ctx.fill();
 }
 
@@ -359,8 +503,15 @@ function drawGunungBackground(ctx, canvas, cameraX, cameraY, zoomScale) {
     drawCampingTent(ctx, 1140 - cameraX, 460 - cameraY, 130, 100, '#ea580c', '#7c2d12', '#fb923c');
     drawCampingTent(ctx, 820 - cameraX, 720 - cameraY, 130, 100, '#16a34a', '#14532d', '#4ade80');
 
+    // Update posisi kunang-kunang sebelum menggambar pencahayaan malam
+    updateGunungFireflies(mapW, mapH);
+
+    // Pencahayaan malam (otomatis terlubangi oleh Api Unggun, Lampu Bis Depan/Belakang, dan Kunang-kunang)
     drawGunungNightLighting(ctx, canvas, cameraX, cameraY, zoomScale, timeSec);
+
+    // Gambar api unggun & kunang-kunang di atas lapisan malam agar bersinar terang
     drawBigCampfire(ctx, CAMPFIRE_POS.x - cameraX, CAMPFIRE_POS.y - cameraY, timeSec);
+    drawGunungFireflies(ctx, cameraX, cameraY);
 }
 
 // ==========================================

@@ -22,7 +22,11 @@ const ASSETS = {
     male_sprite: new Image(), 
     female_sprite: new Image(),
     admin_sprite: new Image(),
-    kelas_inside: new Image()
+    kelas_inside: new Image(),
+    npc_paman: new Image(),
+    npc_warung: new Image(),
+    npc_pentol: new Image(),
+    npc_ustad: new Image()
 };
 
 let assetsLoaded = {
@@ -46,7 +50,11 @@ let assetsLoaded = {
     male_sprite: false, 
     female_sprite: false, 
     admin_sprite: false,
-    kelas_inside: false 
+    kelas_inside: false,
+    npc_paman: false,
+    npc_warung: false,
+    npc_pentol: false,
+    npc_ustad: false
 };
 
 ASSETS.tree.src = 'assets/tree.png'; 
@@ -70,6 +78,10 @@ ASSETS.male_sprite.src = 'assets/male_sprite.png';
 ASSETS.female_sprite.src = 'assets/female_sprite.png'; 
 ASSETS.admin_sprite.src = 'assets/admin.png'; 
 ASSETS.kelas_inside.src = 'assets/Sprite-0001.png';
+ASSETS.npc_paman.src = 'assets/npc_paman.png';
+ASSETS.npc_warung.src = 'assets/npc_warung.png';
+ASSETS.npc_pentol.src = 'assets/npc_pentol.png';
+ASSETS.npc_ustad.src = 'assets/npc_ustad.png';
 
 Object.keys(ASSETS).forEach(key => { 
     ASSETS[key].onload = () => assetsLoaded[key] = true; 
@@ -323,7 +335,10 @@ function drawMap(cameraX, cameraY, zoomScale) {
             ctx.fillRect(0, 0, canvas.width / zoomScale, canvas.height / zoomScale);
         }
     } else {
-        if (assetsLoaded.rumput_bg && ASSETS.rumput_bg) {
+        // Memanggil drawSekolahBackground dari sekolah.js agar awan tampil
+        if (typeof drawSekolahBackground === 'function') {
+            drawSekolahBackground(ctx, canvas, cameraX, cameraY, zoomScale);
+        } else if (assetsLoaded.rumput_bg && ASSETS.rumput_bg) {
             ctx.drawImage(ASSETS.rumput_bg, -cameraX, -cameraY, mapW, mapH);
         } else {
             const tileSize = 100;

@@ -46,9 +46,19 @@ function drawCharacterSprite(c, x, y, width, height, gender, dir, walkStep, char
         }
     }
 
-    // 2. Jika tidak memakai kostum, gunakan sprite default dari ASSETS (bangunan.js)
+    // 2. Jika tidak memakai kostum, gunakan sprite default (termasuk kostum NPC khusus Admin) dari ASSETS (bangunan.js)
     if (!isLoaded && typeof ASSETS !== 'undefined' && typeof assetsLoaded !== 'undefined') {
-        const spriteKey = (gender === 'admin') ? 'admin_sprite' : `${gender}_sprite`;
+        let spriteKey = `${gender}_sprite`;
+        if (gender === 'admin') {
+            spriteKey = 'admin_sprite';
+        } else if (
+            gender === 'npc_paman' ||
+            gender === 'npc_warung' ||
+            gender === 'npc_pentol' ||
+            gender === 'npc_ustad'
+        ) {
+            spriteKey = gender;
+        }
         imgAsset = ASSETS[spriteKey];
         isLoaded = assetsLoaded[spriteKey];
     }

@@ -102,19 +102,68 @@ const SEKOLAH_CONFIG = {
     ]
 };
 
+// Dinonaktifkan agar tidak menimpa koordinat bangunan asli di bangunan.js
+/*
 if (typeof MAP_CONFIGS !== 'undefined') {
     MAP_CONFIGS[1] = SEKOLAH_CONFIG;
 }
+*/
 
 function enforceSekolahBuildings() {
-    if (typeof MAP_CONFIGS !== 'undefined') {
-        MAP_CONFIGS[1] = SEKOLAH_CONFIG;
-    }
-    if (typeof currentWorldLocation !== 'undefined' && currentWorldLocation === 1) {
-        if (typeof currentBuildings !== 'undefined') {
-            currentBuildings = SEKOLAH_CONFIG.buildings;
+    // Dikosongkan agar koordinat bangunan tetap mengikuti bangunan.js
+}
+
+// ==========================================
+// DATA EFEK BAYANGAN AWAN (SELALU AKTIF)
+// ==========================================
+const SEKOLAH_CLOUD_SHADOWS = [
+    // Area atas (sekitar jalan depan gedung)
+    { x: 260, y: 340, scale: 1.15, speed: 0.24 },
+    { x: 820, y: 360, scale: 1.35, speed: 0.19 },
+    // Area tengah (lapangan terbuka antara Mading & area bawah)
+    { x: 480, y: 660, scale: 1.25, speed: 0.22 },
+    { x: 1050, y: 740, scale: 1.10, speed: 0.27 },
+    // Area bawah (dekat titik spawn pemain x: 740, y: 880)
+    { x: 280, y: 840, scale: 1.20, speed: 0.25 },
+    { x: 720, y: 870, scale: 1.40, speed: 0.20 },
+    { x: 1280, y: 890, scale: 1.15, speed: 0.23 }
+];
+
+// Menggambar satu bentuk bayangan awan gumpalan lembut sesuai referensi foto
+function traceSekolahCloudShape(ctx) {
+    ctx.beginPath();
+    ctx.arc(-55, -2, 34, Math.PI * 0.75, Math.PI * 1.9);
+    ctx.arc(-18, -22, 42, Math.PI * 0.95, Math.PI * 1.95);
+    ctx.arc(28, -14, 34, Math.PI * 1.15, Math.PI * 1.95);
+    ctx.arc(62, 6, 26, Math.PI * 1.3, Math.PI * 0.45);
+    ctx.arc(38, 28, 24, Math.PI * 0.05, Math.PI * 0.85);
+    ctx.arc(2, 26, 28, Math.PI * 0.1, Math.PI * 0.9);
+    ctx.arc(-36, 28, 28, Math.PI * 0.15, Math.PI * 0.95);
+    ctx.arc(-68, 12, 26, Math.PI * 0.55, Math.PI * 1.35);
+    ctx.closePath();
+}
+
+// Menggambar bayangan awan yang melintas pelan (opacity disamakan dengan sawah.js)
+function drawSekolahCloudShadows(ctx, cameraX, cameraY, mapW) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(10, 20, 10, 0.22)'; // Sama dengan opacity awan di sawah.js
+    SEKOLAH_CLOUD_SHADOWS.forEach((c) => {
+        c.x += c.speed;
+        const cloudHalfW = 100 * c.scale;
+        if (c.x - cloudHalfW > mapW) {
+            c.x = -cloudHalfW;
         }
-    }
+        const px = c.x - cameraX;
+        const py = c.y - cameraY;
+
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.scale(c.scale, c.scale * 0.85);
+        traceSekolahCloudShape(ctx);
+        ctx.fill();
+        ctx.restore();
+    });
+    ctx.restore();
 }
 
 // ==========================================
@@ -144,12 +193,17 @@ function generateSekolahTrees(treesArray) {
 
 function drawSekolahBackground(ctx, canvas, cameraX, cameraY, zoomScale) {
     enforceSekolahBuildings();
+    const mapW = (typeof MAP_WIDTH !== 'undefined') ? MAP_WIDTH : 1600;
+
     if (typeof assetsLoaded !== 'undefined' && assetsLoaded.rumput_bg && ASSETS.rumput_bg) {
         ctx.drawImage(ASSETS.rumput_bg, -cameraX, -cameraY, MAP_WIDTH, MAP_HEIGHT);
     } else {
         ctx.fillStyle = '#15803d';
         ctx.fillRect(0, 0, canvas.width / zoomScale, canvas.height / zoomScale);
     }
+
+    // === BAYANGAN AWAN BERGERAK (SELALU MUNCUL) ===
+    drawSekolahCloudShadows(ctx, cameraX, cameraY, mapW);
 }
 
 // ==========================================
