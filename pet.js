@@ -1,5 +1,6 @@
 // ==========================================
 // SISTEM PET (GRID 5x4 & POSISI SAMPING ALA TIBIAME + SINKRONISASI PEMAIN LAIN)
+// Sudah Dioptimasi: Langsung sync ke Firebase dengan force=true saat pakai/lepas pet
 // ==========================================
 let equippedPet = ""; // Disimpan di Sheet Login Kolom J & dikirim ke Firebase
 
@@ -89,9 +90,9 @@ function syncPetAndInventoryToSpreadsheet() {
         sessionStorage.setItem('activeUserSession', JSON.stringify(currentUserAccount));
     }
 
-    // Langsung kirim perubahan pet ke Firebase agar pemain lain melihatnya seketika
+    // Langsung kirim perubahan pet ke Firebase agar pemain lain melihatnya seketika (force = true)
     if (typeof updateMyPositionToFirebase === 'function') {
-        updateMyPositionToFirebase();
+        updateMyPositionToFirebase(true);
     }
 
     if (typeof APPS_SCRIPT_URL !== 'undefined' && APPS_SCRIPT_URL && APPS_SCRIPT_URL.startsWith('http') && typeof playerCustomName !== 'undefined' && playerCustomName) {

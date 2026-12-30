@@ -1,5 +1,6 @@
 // ==========================================
-// game.js - Utama (Sudah Terhubung ke index.html, login.js, sekolah.js & npc.js)
+// game.js - Utama (Sudah Dioptimasi: Hemat Firebase, AFK Akurat, Canvas Ringan & Preload Aset Penuh)
+// Terhubung ke index.html, login.js, sekolah.js & npc.js
 // ==========================================
 // LINK GOOGLE APPS SCRIPT
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbztvCaoz9VoBwjNPUjzf_k_CMbqy9ICOhjT45WLKzmmUIw4aTIEiOaIm00mT-ylgn9o/exec";
@@ -29,6 +30,11 @@ let myPlayerRef = null;
 let chatRefQuery = null;
 window.otherPlayers = {};
 window.myActiveNpc = "";
+
+// Variabel Optimasi Sinkronisasi Firebase
+let lastFirebaseSentState = "";
+let lastFirebaseSentTime = 0;
+const FIREBASE_SYNC_INTERVAL_MS = 120; // Kirim maks ~8x per detik saat bergerak (0x saat diam)
 
 if (typeof firebase !== 'undefined' && !firebase.apps.length) {
     firebase.initializeApp(firebaseConfig);
@@ -75,8 +81,8 @@ window.verifyUserFromDatabase = async function(username, password) {
     if (!matchedUser) return null;
     if (String(matchedUser.password).trim() !== password) return null;
 
-    // Muat gambar peta & bangunan lokasi awal terlebih dahulu sebelum masuk ke kanvas
-    await preloadLocationAssets(1, 2000);
+    // Tunggu gambar peta & bangunan lokasi awal selesai dimuat (batas pengaman 30 detik)
+    await preloadLocationAssets(1, 30000);
     return matchedUser;
 };
 
@@ -89,6 +95,8 @@ window.cleanupOnLogout = function() {
     equippedAccessory = "";
     ownedAccessories = [];
     window.myActiveNpc = "";
+    lastFirebaseSentState = "";
+    lastFirebaseSentTime = 0;
     sessionStorage.removeItem('activeUserSession');
     sessionStorage.removeItem('savedPlayerPosition');
     try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
@@ -114,7 +122,7 @@ window.cleanupOnLogout = function() {
 // ==========================================
 // PRELOAD ASET BANGUNAN & PETA SAAT LOGIN
 // ==========================================
-function preloadLocationAssets(targetLocId = 1, maxWaitMs = 2000) {
+function preloadLocationAssets(targetLocId = 1, maxWaitMs = 30000) {
     if (typeof ASSETS === 'undefined' || typeof assetsLoaded === 'undefined') {
         return Promise.resolve();
     }
@@ -144,12 +152,8 @@ function preloadLocationAssets(targetLocId = 1, maxWaitMs = 2000) {
         img.addEventListener('error', () => resolve(), { once: true });
     });
 
-    const minVisualDelay = new Promise(resolve => setTimeout(resolve, 450));
     const maxTimeout = new Promise(resolve => setTimeout(resolve, maxWaitMs));
-    const allAssetsReady = Promise.all([
-        Promise.all(assetKeys.map(waitSingleImage)),
-        minVisualDelay
-    ]);
+    const allAssetsReady = Promise.all(assetKeys.map(waitSingleImage));
 
     return Promise.race([allAssetsReady, maxTimeout]);
 }
@@ -383,7 +387,7 @@ window.fetchPlayerAccessories = async function(forceRefresh = false) {
         }
 
         renderProfileAccessoryWardrobe();
-        if (typeof updateMyPositionToFirebase === 'function') updateMyPositionToFirebase();
+        if (typeof updateMyPositionToFirebase === 'function') updateMyPositionToFirebase(true);
     } catch (err) {
         renderProfileAccessoryWardrobe();
     }
@@ -397,7 +401,7 @@ window.equipPlayerAccessory = function(accValue) {
         sessionStorage.setItem('activeUserSession', JSON.stringify(currentUserAccount));
     }
     renderProfileAccessoryWardrobe();
-    if (typeof updateMyPositionToFirebase === 'function') updateMyPositionToFirebase();
+    if (typeof updateMyPositionToFirebase === 'function') updateMyPositionToFirebase(true);
 };
 
 window.renderProfileAccessoryWardrobe = function() {
@@ -437,16 +441,33 @@ window.renderProfileAccessoryWardrobe = function() {
 };
 
 // ==========================================
-// SISTEM AFK (AUTO LOGOUT 5 MENIT DIAM)
+// SISTEM AFK BERBASIS WAKTU NYATA (AUTO LOGOUT 5 MENIT DIAM)
+// Kebal terhadap tab di-minimize / layar HP mati
 // ==========================================
 let idleTimer = null;
+let lastActivityTime = Date.now();
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 let isInactivityListenerRegistered = false;
 
+function checkAfkTimeout() {
+    if (!isGameStarted) return false;
+    if (Date.now() - lastActivityTime >= IDLE_TIMEOUT_MS) {
+        triggerAutoLogout();
+        return true;
+    }
+    return false;
+}
+
 function resetIdleTimer() {
     if (!isGameStarted) return;
+    // Jika ternyata sudah melewati batas AFK (misal baru balik dari sleep/pindah tab), langsung logout
+    if (Date.now() - lastActivityTime >= IDLE_TIMEOUT_MS) {
+        triggerAutoLogout();
+        return;
+    }
+    lastActivityTime = Date.now();
     if (idleTimer) clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => { triggerAutoLogout(); }, IDLE_TIMEOUT_MS);
+    idleTimer = setTimeout(() => { checkAfkTimeout(); }, IDLE_TIMEOUT_MS);
 }
 
 function triggerAutoLogout() {
@@ -462,9 +483,17 @@ function triggerAutoLogout() {
 function setupInactivityListeners() {
     if (isInactivityListenerRegistered) return;
     isInactivityListenerRegistered = true;
-    ['mousemove', 'mousedown', 'keydown', 'touchstart', 'touchmove', 'click', 'scroll', 'input'].forEach(ev => {
+
+    // Hanya dengarkan interaksi nyata (hapus scroll & mousemove agar tidak mudah ter-reset sendiri)
+    ['mousedown', 'keydown', 'touchstart', 'touchmove', 'click', 'input'].forEach(ev => {
         window.addEventListener(ev, () => { resetIdleTimer(); }, { passive: true });
     });
+
+    // Cek otomatis saat pemain kembali membuka tab / menyalakan layar HP
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) checkAfkTimeout();
+    });
+    window.addEventListener('focus', () => checkAfkTimeout());
 }
 
 // ==========================================
@@ -825,21 +854,43 @@ window.closeKickedInfoModal = function() {
     if (modal) modal.classList.add('hidden');
 };
 
-function updateMyPositionToFirebase() {
+// ==========================================
+// SINKRONISASI POSISI KE FIREBASE (DENGAN THROTTLE & CEK PERUBAHAN)
+// ==========================================
+function updateMyPositionToFirebase(force = false) {
     if (!myPlayerRef || !isGameStarted) return;
+
+    const now = Date.now();
+    // Jika tidak dipaksa (force = true), batasi jeda pengiriman minimal 120ms
+    if (!force && (now - lastFirebaseSentTime < FIREBASE_SYNC_INTERVAL_MS)) return;
+
+    const rx = Math.round(player.x);
+    const ry = Math.round(player.y);
+    const activePet = (typeof equippedPet !== 'undefined' && equippedPet) ? equippedPet : "";
+    const activeNpc = window.myActiveNpc || "";
+
+    // Cek apakah ada perubahan posisi atau status dibandingkan pengiriman terakhir
+    const currentStateKey = `${rx}|${ry}|${selectedGender}|${equippedCostume || ""}|${equippedAccessory || ""}|${activePet}|${player.direction}|${currentWorldLocation}|${playerRole}|${activeNpc}`;
+
+    // Jika pemain diam & tidak ada yang berubah, JANGAN kirim ke Firebase (0 tulis / 0 beban)
+    if (!force && currentStateKey === lastFirebaseSentState) return;
+
+    lastFirebaseSentState = currentStateKey;
+    lastFirebaseSentTime = now;
+
     myPlayerRef.set({
         name: playerCustomName,
-        x: player.x,
-        y: player.y,
+        x: rx,
+        y: ry,
         gender: selectedGender,
         costume: equippedCostume || "",
         accessory: equippedAccessory || "",
-        pet: (typeof equippedPet !== 'undefined' && equippedPet) ? equippedPet : "",
+        pet: activePet,
         direction: player.direction,
         location: currentWorldLocation,
         role: playerRole,
-        talkingToNpc: window.myActiveNpc || "",
-        lastUpdated: Date.now()
+        talkingToNpc: activeNpc,
+        lastUpdated: now
     });
 }
 
@@ -907,6 +958,7 @@ function startGameSession(matchedUser, savedPosition = null, isResume = false) {
     if (typeof generateTrees === 'function') generateTrees();
     
     isGameStarted = true;
+    lastActivityTime = Date.now();
     initFirebaseSync();
     initFirebaseChatSync();
     requestAnimationFrame(gameLoop);
@@ -980,7 +1032,7 @@ function switchWorldLocation(targetLocId) {
     player.targetX = null; player.targetY = null; player.isMovingToTarget = false;
     if (typeof syncPetToPlayerPosition === 'function') syncPetToPlayerPosition();
     if (typeof generateTrees === 'function') generateTrees();
-    updateMyPositionToFirebase();
+    updateMyPositionToFirebase(true);
 }
 
 let isCanvasListenerAdded = false;
@@ -1043,12 +1095,19 @@ function getAdaptiveZoom() {
 
 function gameLoop() {
     if (!isGameStarted) return;
+    if (checkAfkTimeout()) return;
+
     const canvas = document.getElementById('gameCanvas');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
 
-    canvas.width = (canvas.parentElement && canvas.parentElement.clientWidth) ? canvas.parentElement.clientWidth : window.innerWidth; 
-    canvas.height = (canvas.parentElement && canvas.parentElement.clientHeight) ? canvas.parentElement.clientHeight : window.innerHeight; 
+    // Optimasi: Ubah ukuran kanvas HANYA jika ukuran layar benar-benar berubah
+    const targetW = (canvas.parentElement && canvas.parentElement.clientWidth) ? canvas.parentElement.clientWidth : window.innerWidth;
+    const targetH = (canvas.parentElement && canvas.parentElement.clientHeight) ? canvas.parentElement.clientHeight : window.innerHeight;
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+    }
 
     const prevX = player.x;
     const prevY = player.y;
@@ -1072,7 +1131,8 @@ function gameLoop() {
         if (isCollidingWithMap(player.x, nextY)) { player.y = prevY; player.isMovingToTarget = false; }
     }
 
-    updateMyPositionToFirebase();
+    // Sekarang aman dipanggil di gameLoop karena sudah di-throttle & cek perubahan
+    updateMyPositionToFirebase(false);
     
     const currentZoomScale = getAdaptiveZoom();
     const viewWidth = canvas.width / currentZoomScale;
@@ -1683,7 +1743,7 @@ window.saveCharacterEdits = function() {
     };
     document.getElementById('avatarBadge').innerText = avatarEmojiMap[selectedGender] || '👦';
     closeEditCharacterModal();
-    updateMyPositionToFirebase();
+    updateMyPositionToFirebase(true);
 };
 
 window.openOnlinePlayersModal = function() { document.getElementById('onlinePlayersModal').classList.remove('hidden'); };
@@ -1707,7 +1767,7 @@ window.addEventListener('DOMContentLoaded', async function() {
             sessionStorage.removeItem('savedPlayerPosition');
             if (savedUser && savedUser.name) {
                 const targetLoc = (savedPos && savedPos.location) ? savedPos.location : 1;
-                await preloadLocationAssets(targetLoc, 1500);
+                await preloadLocationAssets(targetLoc, 30000);
                 startGameSession(savedUser, savedPos, true);
             }
         } catch (err) {}

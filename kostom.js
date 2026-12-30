@@ -1,5 +1,6 @@
 // ==========================================
 // SISTEM KOSTUM & LEMARI PROFIL (SPRITE SHEET 5x4)
+// Sudah Dioptimasi: Langsung sync ke Firebase dengan force=true saat pakai/lepas kostum
 // ==========================================
 
 const FALLBACK_COSTUMES = [
@@ -224,13 +225,13 @@ async function renderProfileCostumeWardrobe() {
 window.equipCostume = function(costumeFile) {
     equippedCostume = costumeFile;
     saveEquippedCostumeToSheet(equippedCostume);
-    if (typeof updateMyPositionToFirebase === 'function') updateMyPositionToFirebase();
+    if (typeof updateMyPositionToFirebase === 'function') updateMyPositionToFirebase(true);
     renderProfileCostumeWardrobe();
 };
 
 window.unequipCostume = function() {
     equippedCostume = "";
     saveEquippedCostumeToSheet("");
-    if (typeof updateMyPositionToFirebase === 'function') updateMyPositionToFirebase();
+    if (typeof updateMyPositionToFirebase === 'function') updateMyPositionToFirebase(true);
     renderProfileCostumeWardrobe();
 };
